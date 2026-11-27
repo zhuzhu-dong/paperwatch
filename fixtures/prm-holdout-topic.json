@@ -1,0 +1,46 @@
+{
+  "name": "过程反馈与多步决策",
+  "intent": "跟踪过程评分参与多步动作选择的研究，了解可借鉴的推理时策略。",
+  "mode": "focused",
+  "questions": [
+    {
+      "rq_id": "rq1",
+      "text": "过程评分是否实际参与多步动作选择？",
+      "relevance_criteria": "与多步推理或代理的过程反馈和决策有实质关系。",
+      "requirements": [
+        "A process-level score, including a value estimate or prompted step evaluation, is used to select or prune intermediate candidate actions or reasoning steps during inference. Scoring only completed solutions or use limited to training does not satisfy this requirement."
+      ],
+      "priority": [
+        "明确说明评分如何用于推理时搜索或选择。"
+      ]
+    }
+  ],
+  "queries": [
+    [
+      "process reward model",
+      "process supervision"
+    ],
+    [
+      "stepwise feedback",
+      "tree search"
+    ]
+  ],
+  "categories": [
+    "cs.AI",
+    "cs.CL",
+    "cs.LG"
+  ],
+  "fixture_versions": [
+    "2312.08935v1",
+    "2406.03816v1",
+    "2305.10601v1",
+    "2501.12948v1",
+    "2408.03314v1"
+  ],
+  "seeds": [
+    "2510.24803v1"
+  ],
+  "expansion": true,
+  "max_cost": "0.18",
+  "max_deep": 5
+}

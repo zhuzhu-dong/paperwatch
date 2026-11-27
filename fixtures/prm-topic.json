@@ -1,0 +1,18 @@
+{
+  "name": "过程反馈与多步决策",
+  "intent": "跟踪过程评分参与多步动作选择的研究，了解可借鉴的推理时策略。",
+  "mode": "focused",
+  "questions": [{
+    "rq_id": "rq1",
+    "text": "过程评分是否实际参与多步动作选择？",
+    "relevance_criteria": "与多步推理或代理的过程反馈和决策有实质关系。",
+    "requirements": ["过程评分参与候选动作或推理步骤的选择，单纯事后评分不满足条件。"],
+    "priority": ["明确说明评分如何用于推理时搜索或选择。"]
+  }],
+  "queries": [["process reward model", "process supervision"], ["stepwise feedback", "tree search"]],
+  "categories": ["cs.AI", "cs.CL", "cs.LG"],
+  "fixture_versions": ["2405.03553v1", "2406.06592v1", "2510.24803v1"],
+  "seeds": ["2305.20050v1"],
+  "expansion": true,
+  "max_cost": "0.50"
+}

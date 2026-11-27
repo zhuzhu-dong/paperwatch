@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PaperWatch</title>
+<style>
+:root{font:16px/1.55 system-ui;color:#192d29;background:#f2f5ef}body{max-width:1100px;margin:auto;padding:32px 20px}header{display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid #29453a;margin-bottom:22px}main{display:grid;grid-template-columns:minmax(260px,1fr) minmax(280px,1.35fr);gap:20px}section{background:#fff;border:1px solid #ccd9cd;padding:18px;border-radius:10px}section:last-child{grid-column:1/-1}h1,h2{margin:0 0 12px}label{display:block;margin:10px 0}button,input,select,textarea{font:inherit;box-sizing:border-box}textarea{width:100%;height:220px;padding:8px}input,select{max-width:100%}button{background:#235345;color:white;border:0;padding:6px 11px;border-radius:5px;margin:4px 2px;cursor:pointer}a{color:#235345}pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:380px;overflow:auto;background:#eef3eb;padding:10px}#message{color:#8b2828;min-height:1.6em}@media(max-width:700px){main{display:block}section{margin-bottom:15px}}
+</style>
+<header><h1>PaperWatch</h1><span>科研文献监测</span></header>
+<div id="message" role="status"></div>
+<main>
+<section><h2>课题配置</h2>
+<label>已保存课题 <select id="topic"></select></label>
+<label>研究意图 <input id="intent" maxlength="300"></label>
+<label>草案费用上限（美元） <input id="draftBudget" value="0.10" inputmode="decimal" size="5"></label>
+<button id="draft">生成草案</button>
+<label>待确认配置（JSON）<textarea id="config" spellcheck="false"></textarea></label>
+<pre id="reviewConfig" aria-label="课题确认摘要"></pre>
+<button id="save">确认配置</button><button id="fresh">新课题</button>
+</section>
+<section><h2>运行监控</h2>
+<button id="live">实时运行</button><button id="fixture">固定候选运行</button><button id="stop">停止</button>
+<label>历史运行 <select id="runs"></select></label>
+<div id="status" aria-live="polite"></div>
+<pre id="events"></pre><a id="brief" hidden>打开阅读简报</a>
+</section>
+<section><h2>RQ 文献库</h2>
+<label>RQ ID <input id="rq" placeholder="全部"></label><button id="library">刷新文献库</button>
+<div id="papers"></div>
+</section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+let topics = [], topic = null, run = null, after = 0, refreshing = false;
+const initial = {name:"过程反馈与动作选择",intent:"跟踪过程评分实际参与多步动作选择的论文",mode:"focused",
+ questions:[{rq_id:"rq1",text:"过程评分是否实际参与多步动作选择？",relevance_criteria:"论文研究多步任务中的过程反馈与决策机制",requirements:["过程反馈参与动作选择"]}],
+ queries:[{rq_ids:["rq1"],term_groups:[["process reward model","stepwise feedback"]]}],categories:["cs.AI","cs.CL","cs.LG"],expansion:true,
+ seeds:[],fixture_versions:[],max_cost:"0.50"};
+let confirmations = [];
+function showConfig(){
+ try{
+ const value=JSON.parse($("config").value);
+ const lines=value.questions.flatMap(q=>[
+  q.rq_id+" · "+q.text,
+  "决定性条件 · "+(q.requirements?.join("、")||"无"),
+  "优先项 · "+(q.priority?.join("、")||"无")]);
+ for(const query of value.queries){
+  const groups=Array.isArray(query)?[query]:query.term_groups;
+  const rq=Array.isArray(query)?"旧查询":query.rq_ids.join("、");
+  lines.push(rq+" · "+groups.map(group=>"("+group.join(" OR ")+")").join(" AND "));
+ }
+ for(const item of confirmations)lines.push("待确认 · "+item);
+ $("reviewConfig").textContent=lines.join("\n");
+ }catch{$("reviewConfig").textContent="";}
+}
+function config(value){$("config").value=JSON.stringify(value,null,2);showConfig();}
+$("config").oninput=showConfig;
+async function api(path, method="GET", data){
+ const response=await fetch(path,{method,...(data===undefined?{}:{headers:{"Content-Type":"application/json"},body:JSON.stringify(data)})});
+ const value=await response.json();
+ if(!response.ok) throw Error(typeof value.detail==="string"?value.detail:JSON.stringify(value.detail));
+ return value;
+}
+function handle(fn){return async()=>{try{$("message").textContent="";await fn();}catch(error){$("message").textContent=error.message;}};}
+function option(value,label){return new Option(label,value);}
+function selectRun(value){run=value||null;after=0;$("events").textContent="";$("brief").hidden=true;$("status").textContent="";}
+async function loadTopics(selected){
+ topics=await api("/api/topics");
+ $("topic").replaceChildren(option("","新课题"),...topics.map(t=>option(t.topic_id,t.config.name)));
+ $("topic").value=selected||"";
+ await changeTopic();
+}
+async function changeTopic(){
+ topic=topics.find(t=>t.topic_id===$("topic").value)||null;
+ confirmations=[];
+ config(topic?.config||initial); $("intent").value=topic?.config.intent||initial.intent;
+ selectRun(null); $("papers").replaceChildren(); await loadRuns();
+}
+async function loadRuns(){
+ const values=topic?await api("/api/topics/"+topic.topic_id+"/runs"):[];
+ $("runs").replaceChildren(option("","选择运行"),...values.map(r=>option(r.id,r.started+" · "+r.mode+" · "+r.status)));
+ if(run) $("runs").value=run;
+}
+async function refresh(){
+ if(!run||refreshing)return;
+ refreshing=true;const id=run;
+ try{
+ const [state,events]=await Promise.all([api("/api/runs/"+id),api("/api/runs/"+id+"/events?after="+after)]);
+ if(run!==id)return;
+ $("status").textContent=[state.status,state.phase,"$"+state.cost,...state.counts.map(c=>c.status+" "+c.count)].filter(Boolean).join(" · ");
+ for(const event of events){after=event.id;$("events").textContent+=event.stage+" "+JSON.stringify(event.data)+"\n";}
+ $("brief").hidden=!["completed","partial","error"].includes(state.status);$("brief").href="/api/runs/"+id+"/brief";
+ }finally{refreshing=false;}
+}
+function selected(){if(!topic)throw Error("请先保存课题");return "/api/topics/"+topic.topic_id;}
+$("topic").onchange=handle(changeTopic);
+$("fresh").onclick=handle(async()=>{$("topic").value="";await changeTopic();});
+$("draft").onclick=handle(async()=>{
+ const data=await api("/api/topics/draft","POST",{intent:$("intent").value,budget:$("draftBudget").value});
+ const previous=JSON.parse($("config").value);
+ confirmations=data.pending_confirmations;
+ config({...previous,intent:$("intent").value,mode:data.mode,questions:data.questions,
+  queries:data.queries,exclusions:data.exclusions});
+});
+$("save").onclick=handle(async()=>{
+ const data=JSON.parse($("config").value);
+ const saved=topic?await api(selected(),"PUT",{expected_revision:topic.revision_id,patch:data}):await api("/api/topics","POST",data);
+ await loadTopics(saved.topic_id);
+});
+for(const mode of ["live","fixture"]){$(mode).onclick=handle(async()=>{
+ const value=await api(selected()+"/runs","POST",{mode});selectRun(value.run_id);await loadRuns();await refresh();
+});}
+$("stop").onclick=handle(async()=>{if(run)await api("/api/runs/"+run+"/cancel","POST",{});await refresh();});
+$("runs").onchange=handle(async()=>{selectRun($("runs").value);await refresh();});
+$("library").onclick=handle(async()=>{
+ const root=selected(), data=await api(root+"/library?rq_id="+encodeURIComponent($("rq").value));
+ $("papers").replaceChildren();
+ for(const item of data.items){
+ const paper=item.paper, article=document.createElement("article"), link=document.createElement("a");
+ link.href="https://arxiv.org/abs/"+paper.version;link.textContent=paper.title;
+ article.append(link,document.createTextNode(" · "+item.decision+" · "+item.reason));
+ const details=document.createElement("pre");
+ const comparisons=[...item.comparison.deltas.map(d=>"差异 · "+d.rationale),
+  ...item.comparison.suggestions.map(s=>"建议 · "+s.text+" · 条件 "+s.conditions.join("；")+" · 未知 "+s.unknowns.join("；"))];
+ const reviews=data.reviews.filter(r=>r.version_id===paper.version).map(r=>"人工复核 · "+r.action+(r.note?" · "+r.note:""));
+ details.textContent=[...item.facts.map(f=>f.statement),...comparisons,...reviews].join("\n");
+ for(const fact of item.facts)for(const e of fact.evidence){
+  const source=document.createElement("a");source.href="/api/evidence/"+e.id;
+  source.textContent=e.field+(e.page_index===null?"":" 第 "+(e.page_index+1)+" 页")+" ";
+  article.append(source);
+ }
+ article.append(details);
+ for(const action of ["confirm","exclude","note","restore","retry"]){
+  const button=document.createElement("button");button.textContent={confirm:"确认",exclude:"排除",note:"备注",restore:"恢复",retry:"重试"}[action];
+  button.onclick=handle(async()=>{
+   if(action==="retry"){const value=await api(root+"/retry","POST",{version_id:paper.version});selectRun(value.run_id);await loadRuns();}
+   else{const note=action==="note"?prompt("备注"):null;if(action==="note"&&!note)return;
+    await api(root+"/reviews","POST",{revision_id:topic.revision_id,version_id:paper.version,action,note});
+    $("message").textContent="已保存人工复核";
+   }
+  });
+  article.append(button);
+ }
+ $("papers").append(article);
+ }
+});
+setInterval(handle(refresh),1000);
+handle(()=>loadTopics())();
+</script>

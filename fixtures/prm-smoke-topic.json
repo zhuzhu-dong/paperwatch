@@ -1,0 +1,42 @@
+{
+  "name": "过程反馈与多步决策",
+  "intent": "跟踪过程评分参与多步动作选择的研究，了解可借鉴的推理时策略。",
+  "mode": "focused",
+  "questions": [
+    {
+      "rq_id": "rq1",
+      "text": "How do learned process or value scores select intermediate candidates in multi-step inference?",
+      "relevance_criteria": "与多步推理或代理的过程反馈和决策有实质关系。",
+      "requirements": [
+        "For inference-time multi-step search, the method uses a learned step value to rank pooled successors and retain only the top beam at each intermediate expansion."
+      ],
+      "priority": [
+        "The method explains candidate generation and how the next beam is selected."
+      ]
+    }
+  ],
+  "queries": [
+    [
+      "process reward model",
+      "process supervision"
+    ],
+    [
+      "stepwise feedback",
+      "tree search"
+    ]
+  ],
+  "categories": [
+    "cs.AI",
+    "cs.CL",
+    "cs.LG"
+  ],
+  "fixture_versions": [
+    "2405.03553v1"
+  ],
+  "seeds": [
+    "2510.24803v1"
+  ],
+  "expansion": true,
+  "max_cost": "0.08",
+  "max_requests": 20
+}

@@ -1,0 +1,10 @@
+{"id": 1, "time": "2026-11-27 18:38:58", "stage": "run_started", "data": {"mode": "live", "revision": "199bc8379bab437e90d33455e7d43ca5", "model": "deepseek-flash", "input_rate": "0.30", "output_rate": "1.20"}}
+{"id": 2, "time": "2026-11-27 18:38:58", "stage": "snapshot", "data": {"members": 0}}
+{"id": 3, "time": "2026-11-27 18:38:58", "stage": "arxiv_base", "data": {"status": "error", "request": 0}}
+{"id": 4, "time": "2026-11-27 18:38:58", "stage": "source_unavailable", "data": {"reason": "Source address denied"}}
+{"id": 5, "time": "2026-11-27 18:38:58", "stage": "discovery", "data": {"origin": "base", "query": "(all:\"process reward model\" OR all:\"process supervision\") AND (cat:cs.AI OR cat:cs.CL OR cat:cs.LG)", "rationale": null, "coverage": "partial", "start": "2026-11-20T18:38:58.580093+00:00", "end": "2026-11-27T18:38:58.580093+00:00", "reason": "source_unavailable", "versions": []}}
+{"id": 6, "time": "2026-11-27 18:38:58", "stage": "arxiv_base", "data": {"status": "error", "request": 0}}
+{"id": 7, "time": "2026-11-27 18:38:58", "stage": "source_unavailable", "data": {"reason": "Source address denied"}}
+{"id": 8, "time": "2026-11-27 18:38:58", "stage": "discovery", "data": {"origin": "base", "query": "(all:\"stepwise feedback\" OR all:\"tree search\") AND (cat:cs.AI OR cat:cs.CL OR cat:cs.LG)", "rationale": null, "coverage": "partial", "start": "2026-11-20T18:38:58.580093+00:00", "end": "2026-11-27T18:38:58.580093+00:00", "reason": "source_unavailable", "versions": []}}
+{"id": 9, "time": "2026-11-27 18:38:58", "stage": "discovery_totals", "data": {"base": 0, "expanded_unique": []}}
+{"id": 10, "time": "2026-11-27 18:38:58", "stage": "no_candidates", "data": {}}

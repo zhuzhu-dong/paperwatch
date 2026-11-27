@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=70"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "paperwatch"
+version = "0.1.0"
+requires-python = ">=3.11,<3.14"
+dependencies = [
+    "defusedxml==0.7.1",
+    "fastapi==0.136.3",
+    "httpx==0.28.1",
+    "httpcore==1.0.9",
+    "langgraph==1.2.4",
+    "pydantic==2.13.4",
+    "pypdf==6.9.2",
+    "python-dotenv==1.2.2",
+    "uvicorn==0.48.0",
+]
+
+[project.scripts]
+paperwatch = "paperwatch.web:main"
+
+[dependency-groups]
+dev = ["pytest==9.0.3"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+
+[tool.setuptools.package-data]
+paperwatch = ["index.html"]

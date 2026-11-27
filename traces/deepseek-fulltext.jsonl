@@ -1,0 +1,19 @@
+{"id": 6, "time": "2026-11-27 18:41:31", "stage": "run_started", "data": {"mode": "fixture", "revision": "e0a530ba01ba4e808c329dc69c004f04", "model": "deepseek-flash", "input_rate": "0.30", "output_rate": "1.20"}}
+{"id": 7, "time": "2026-11-27 18:41:31", "stage": "fixture_input", "data": {"versions": ["2510.24803v1"], "missing": []}}
+{"id": 8, "time": "2026-11-27 18:41:33", "stage": "triage", "data": {"status": "ok", "request_id": "755e52cc71ee48fb80ba86877bfed319", "model": "deepseek-flash", "elapsed_ms": 2344, "cost": "0.0005943"}}
+{"id": 9, "time": "2026-11-27 18:41:33", "stage": "get_fulltext", "data": {"status": "fixture", "version": "2510.24803v1"}}
+{"id": 10, "time": "2026-11-27 18:41:33", "stage": "parse_pdf", "data": {"status": "started", "version": "2510.24803v1"}}
+{"id": 11, "time": "2026-11-27 18:41:34", "stage": "search_fulltext", "data": {"version": "2510.24803v1", "query": "MASPRM step-level beam search: how are candidate successors pooled and ranked by learned step value to form the next beam?", "evidence": ["28ca77b8609b15728868f4ca", "7696de9851b4016f7255da4d", "1fc2c52e5c7f83bbf27c6175", "ba93538f0c51d5b1bbccd85f", "9a5fc16d8a6d8955a176b684"]}}
+{"id": 12, "time": "2026-11-27 18:41:37", "stage": "analyze", "data": {"status": "ok", "request_id": "2c0935f4f3cf408ea87c1a127ee282a5", "model": "deepseek-flash", "elapsed_ms": 3359, "cost": "0.0017001"}}
+{"id": 13, "time": "2026-11-27 18:41:39", "stage": "verify", "data": {"status": "ok", "request_id": "d0e0fe5ece5c4042a58e6e60904406d1", "model": "deepseek-flash", "elapsed_ms": 1484, "cost": "0.0013962"}}
+{"id": 14, "time": "2026-11-27 18:41:39", "stage": "snapshot", "data": {"members": 2}}
+{"id": 15, "time": "2026-11-27 18:41:39", "stage": "fixture_input", "data": {"versions": ["2405.03553v1"], "missing": []}}
+{"id": 16, "time": "2026-11-27 18:41:41", "stage": "triage", "data": {"status": "ok", "request_id": "df031617b2444d6097e8173333f9169d", "model": "deepseek-flash", "elapsed_ms": 2078, "cost": "0.0005184"}}
+{"id": 17, "time": "2026-11-27 18:41:41", "stage": "get_fulltext", "data": {"status": "fixture", "version": "2405.03553v1"}}
+{"id": 18, "time": "2026-11-27 18:41:41", "stage": "parse_pdf", "data": {"status": "started", "version": "2405.03553v1"}}
+{"id": 19, "time": "2026-11-27 18:41:42", "stage": "search_fulltext", "data": {"version": "2405.03553v1", "query": "AlphaMath step-level value model beam search top-k successor selection intermediate reasoning steps", "evidence": ["b09e116244c60d0cb15f8a04", "70546d06b5b6d546b2217cf8", "9350a36642bbcfd3618aefcf", "44644398061552583d7585d6", "f54eb2da39819b824d7f52f9"]}}
+{"id": 20, "time": "2026-11-27 18:41:46", "stage": "analyze", "data": {"status": "ok", "request_id": "2f9b2086f25c4c4f85fff9bd79ff08a2", "model": "deepseek-flash", "elapsed_ms": 3765, "cost": "0.0017829"}}
+{"id": 21, "time": "2026-11-27 18:41:47", "stage": "verify", "data": {"status": "ok", "request_id": "e99a8132671742a5bdc92e25a5ba506e", "model": "deepseek-flash", "elapsed_ms": 1672, "cost": "0.001491"}}
+{"id": 22, "time": "2026-11-27 18:41:51", "stage": "compare", "data": {"status": "ok", "request_id": "59b09d6581e7479794146ff64d650563", "model": "deepseek-flash", "elapsed_ms": 4000, "cost": "0.001884"}}
+{"id": 23, "time": "2026-11-27 18:41:54", "stage": "verify_comparison", "data": {"status": "ok", "request_id": "2ded819081744e0faf4a1690e60b5994", "model": "deepseek-flash", "elapsed_ms": 2203, "cost": "0.001377"}}
+{"id": 24, "time": "2026-11-27 18:41:54", "stage": "comparison_unavailable", "data": {"version": "2405.03553v1", "reason": "Incomplete comparison verification"}}

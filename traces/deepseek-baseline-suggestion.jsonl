@@ -1,0 +1,2 @@
+{"id": 1, "run": "baseline-review", "stage": "compare", "data": {"status": "ok", "request_id": "662a0927565a456fb179f40d2d1ba79c", "model": "deepseek-flash", "elapsed_ms": 3359, "cost": "0.0016995"}, "time": "2026-11-27 19:50:42"}
+{"id": 2, "run": "baseline-review", "stage": "verify_comparison", "data": {"status": "ok", "request_id": "646ea7deae0c43b7a1bcb1c61d631c53", "model": "deepseek-flash", "elapsed_ms": 1406, "cost": "0.0012963"}, "time": "2026-11-27 19:50:43"}
