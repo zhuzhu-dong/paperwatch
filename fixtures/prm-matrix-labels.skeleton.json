@@ -1,0 +1,15 @@
+{
+  "relevant_versions": ["2305.10601v1", "2406.03816v1", "2408.03314v1"],
+  "negative_versions": ["2312.08935v1", "2501.12948v1"],
+  "facts": {},
+  "deltas": {},
+  "suggestions": {},
+  "key_facts": {},
+  "matrix": {
+    "deltas": {},
+    "advice": {},
+    "boundaries": {}
+  },
+  "reader_decisions": {},
+  "reader_skips": {}
+}

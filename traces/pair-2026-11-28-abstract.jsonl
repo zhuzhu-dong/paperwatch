@@ -1,0 +1,6 @@
+{"id": 1, "time": "2026-11-27 20:17:08", "stage": "run_started", "data": {"mode": "fixture", "revision": "de4e1e72501f4afb8dcc6843ad73196a", "model": "deepseek-flash", "input_rate": "0.30", "output_rate": "1.20"}}
+{"id": 2, "time": "2026-11-27 20:17:08", "stage": "snapshot", "data": {"members": 0}}
+{"id": 3, "time": "2026-11-27 20:17:08", "stage": "fixture_input", "data": {"versions": ["2405.03553v1"], "missing": []}}
+{"id": 4, "time": "2026-11-27 20:17:08", "stage": "screen_candidate", "data": {"version": "2405.03553v1", "sources": []}}
+{"id": 5, "time": "2026-11-27 20:17:10", "stage": "triage", "data": {"status": "ok", "request_id": "960435929e8c40c7b2f5ef5b95a8baf1", "model": "deepseek-flash", "elapsed_ms": 2187, "cost": "0.0006237"}}
+{"id": 6, "time": "2026-11-27 20:17:12", "stage": "verify", "data": {"status": "ok", "request_id": "02d91760fb3f4de698b88371cc82d40f", "model": "deepseek-flash", "elapsed_ms": 1797, "cost": "0.0005808"}}

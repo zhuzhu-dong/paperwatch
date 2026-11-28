@@ -2,11 +2,15 @@ import asyncio
 import json
 import time
 from datetime import UTC, datetime
+from decimal import ROUND_CEILING, Decimal
 
-from .discovery import discover, exact, fixtures
-from .domain import Paper, TopicDraft
-from .research import compare, investigate, reserve, triage
-from .storage import dump, new_id
+from .discovery import discover, exact, fixtures, query_key, query_text, run_queries
+from .domain import (READING_FIELDS, Paper, PlannerQuery, StateDraft, TopicDraft)
+from .matrix import build as build_matrix
+from .planner import plan_run, rank, tokens as plan_tokens
+from .research import abstract_card, compare, investigate, reserve, triage
+from .storage import (Checkpointer, current_questions, dump, new_id, now_iso,
+                      paper_key, question_key)
 from .tools import Auth, Gateway, Limit, Model, ToolError
 
 
@@ -19,20 +23,23 @@ class Application:
         self.store = store
         self.tasks = {}
         self.stops = {}
-        store.execute("UPDATE runs SET status='interrupted',ended=CURRENT_TIMESTAMP "
-                      "WHERE status='running'")
+        self.reconciled = store.reconcile()
 
-    def start(self, topic_id, mode, target=None):
-        revision, topic = self.store.topic(topic_id)
+    def start(self, topic_id, mode, target=None, revision=None):
+        if revision is None:
+            revision, topic = self.store.topic(topic_id)
+        else:
+            topic = self.store.revision(topic_id, revision)
         active = self.store.rows("SELECT id,topic FROM runs WHERE status='running'")
         if active:
             if active[0]["topic"] != topic_id:
-                raise Busy("Another topic is running")
+                raise Busy("另一个课题正在运行，请稍后重试")
             return active[0]["id"]
         model = Model.from_env()
         run = new_id()
-        self.store.execute("INSERT INTO runs(id,topic,revision,mode,status) VALUES(?,?,?,?,?)",
-                           (run, topic_id, revision, mode, "running"))
+        self.store.execute(
+            "INSERT INTO runs(id,topic,revision,mode,status,started) VALUES(?,?,?,?,?,?)",
+            (run, topic_id, revision, mode, "running", now_iso()))
         self.tasks[run] = asyncio.create_task(self.run(run, topic_id, revision, topic, mode,
                                                       target, model))
         self.tasks[run].add_done_callback(lambda _: self.tasks.pop(run, None))
@@ -47,12 +54,22 @@ class Application:
             # Schedule cancellation after a just-created task has entered its cleanup scope.
             asyncio.get_running_loop().call_soon(task.cancel)
 
-    async def draft(self, intent, budget):
+    async def draft(self, intent, budget, background=""):
         from .domain import Topic
         model = Model.from_env()
+        draft_id = new_id()
+        # A draft is its own attributable run (mode='draft'). Status must not be
+        # 'running': the runs table holds a unique partial index on status='running'
+        # for the single active investigation. 'draft' keeps its ledger queryable
+        # without colliding with that constraint.
+        self.store.execute(
+            "INSERT INTO runs(id,topic,revision,mode,status) VALUES(?,?,?,?,?)",
+            (draft_id, None, None, "draft", "draft"))
         limits = Topic.model_construct(max_seconds=40, max_http=0, max_requests=2, max_cost=budget)
-        gateway = Gateway(self.store, new_id(), limits, model)
-        return await gateway.ask("topic_draft", "Draft research questions and arXiv queries. "
+        gateway = Gateway(self.store, draft_id, limits, model)
+        status = "error"
+        try:
+            result = await gateway.ask("topic_draft", "Draft research questions and arXiv queries. "
             "Assign distinct rq_id values such as rq1 and use those IDs in query rq_ids. "
             "Give English search phrases in term_groups (AND between groups, OR within). "
             "Use at most 3 questions and 3 queries. Each query has 1–3 groups, each with "
@@ -64,39 +81,157 @@ class Application:
             "leave requirements empty unless the user states a hard gate. Describe "
             "substantively related adjacent work in relevance_criteria. Move tentative "
             "preferences to pending_confirmations. Keep RQ-specific scope in its requirements; "
-            "use exclusions only for explicit exclusions that apply to the entire topic.",
-            {"intent": intent}, TopicDraft)
+            "use exclusions only for explicit exclusions that apply to the entire topic. "
+            "Also propose a short topic name (name); 1-4 arXiv category codes that best fit "
+            "the field (suggested_categories, e.g. cs.AI, math.OC, q-fin.ST; leave empty if "
+            "arXiv has no matching category); and a lookback window in days from 1 to 30 suited "
+            "to how fast the field moves (suggested_lookback_days). These are suggestions the "
+            "user must confirm. Do not set budget, run frequency, category authorization, or any "
+            "other authority setting.",
+            {"intent": intent, "background": background}, TopicDraft)
+            status = "completed"
+            return result, {"draft_id": draft_id, "cost": str(gateway.cost),
+                            "requests": gateway.requests}
+        finally:
+            self.store.execute(
+                "UPDATE runs SET status=?, ended=CURRENT_TIMESTAMP WHERE id=?",
+                (status, draft_id))
 
     async def run(self, run, topic_id, revision, topic, mode, target, model,
                   abstract_only=False):
         store = self.store
         gateway = Gateway(store, run, topic, model)
         gateway.use_fixture = mode == "fixture"
+        if mode == "live":
+            gateway.final_reserve = 3
         fixed_source = fixtures if gateway.use_fixture else exact
         start = datetime.now(UTC)
         status = "completed"
         version_results = {}
         sources = {}
+        questions_map = current_questions(topic)
+        survey_key = question_key(questions_map)
+        cycle = None
+        if mode == "live":
+            cycle = store.open_cycle(topic_id, survey_key, topic.cycle_cost)
+            store.attach_cycle(run, cycle["id"])
+            gateway.cycle = cycle["id"]
+        flags = {"screened": 0, "capacity": False, "limited": None, "terminated": False}
+        units = {"triage": None, "deep": None,
+                 "search": str(model.price(12_000, 2_000))}
+        if mode == "live":
+            units.update(estimate(store, topic_id, survey_key, topic)["unit"])
+        task_read, task_verify, task_expand = {}, [], []
 
         def save(paper, state, details):
             version_results[paper.version] = state
-            store.item(run, paper.version, state, {
-                "paper": paper.model_dump(), **details,
+            return store.item(run, paper.version, state, {
+                "paper": paper.model_dump(), "questions": questions_map, **details,
                 "discovery_sources": sources.get(paper.version, []),
+            })
+
+        def queue_done(paper):
+            if mode == "live":
+                store.backlog_settle(topic_id, survey_key, paper.version, "done", "verified")
+                task_id = task_read.get(paper.version)
+                if task_id:
+                    store.update_task(task_id, state="done")
+
+        def queue_retry(paper, reason, error=False):
+            if mode == "live":
+                if error:
+                    store.backlog_retry(topic_id, survey_key, paper.version, reason,
+                                        count_attempt=True)
+                else:
+                    store.backlog_retry(topic_id, survey_key, paper.version, reason)
+
+        def reserve_gap(requests, seconds, http=0):
+            """Why `reserve` would refuse; None when the batch fits."""
+            if gateway.request_room() < requests:
+                return "requests"
+            if gateway.remaining() < seconds:
+                return "deadline"
+            if gateway.http_count + http > topic.max_http:
+                return "http"
+            if not gateway.can_reserve(requests):
+                if gateway.cycle and gateway.cycle_budget is not None:
+                    unit = model.price(12_000, 2_000)
+                    if (store.cycle_spend(gateway.cycle) + requests * unit
+                            > gateway.cycle_budget):
+                        return "cycle"
+                return "cost"
+            return None
+
+        def terminate(reason, detail=None):
+            if flags["terminated"]:
+                return
+            flags["terminated"] = True
+            data = {"reason": reason}
+            if detail:
+                data["detail"] = detail
+            if mode == "live":
+                counts = store.backlog_counts(topic_id, survey_key)
+                spent = store.cycle_spend(cycle["id"]) if cycle else None
+                data.update({"backlog": counts,
+                             "eligible": counts.get("new", 0) + counts.get("queued", 0),
+                             "screened": flags["screened"],
+                             "tasks": {row["state"]: row["n"] for row in store.rows(
+                                 "SELECT state,COUNT(*) AS n FROM tasks WHERE topic=? "
+                                 "AND question_key=? GROUP BY state",
+                                 (topic_id, survey_key))},
+                             "cycle": ({"id": cycle["id"], "budget": cycle.get("budget"),
+                                        "spent": str(spent)} if cycle else None)})
+                if reason in {"drained", "gap_resolved"}:
+                    store.close_cycle(cycle["id"], "closed")
+                elif reason == "budget" and detail == "cycle":
+                    store.close_cycle(cycle["id"], "exhausted")
+            gateway.event("run_terminated", **data)
+
+        def mark_active(paper, origin):
+            # Durable in-flight marker: a crash before the terminal save leaves
+            # this item recoverable instead of silently lost.
+            store.item(run, paper.version, "active", {
+                "paper": paper.model_dump(), "questions": questions_map, "origin": origin,
+                "discovery_sources": sources.get(paper.version, []),
+                "reason": "Processing not completed",
             })
 
         async def process(paper, initial, deep, snapshot, seed=False):
             try:
-                result, repair_used = await investigate(gateway, paper, initial, deep)
+                prior_facts, checkpointer = None, None
+                if mode == "live" and not seed:
+                    prior_facts = store.prior_facts(topic_id, survey_key, paper.version,
+                                                    exclude_run=run,
+                                                    questions=questions_map)
+                    checkpointer = Checkpointer(
+                        store, topic_id, survey_key,
+                        gateway.model.name if gateway.model else model.name)
+                result, repair_used = await investigate(
+                    gateway, paper, initial, deep, checkpoints=checkpointer,
+                    prior_facts=prior_facts)
                 if not seed and not abstract_only:
                     result["comparison"] = await compare(gateway, paper, result, snapshot, repair_used)
-                save(paper, "verified", {**result, "origin": "seed" if seed else mode})
+                reading = result.get("reading") or {}
+                if reading:
+                    gateway.event("reading_card", version=paper.version,
+                                  level=reading.get("level"),
+                                  verified=reading.get("verified"),
+                                  degraded=bool(deep and reading.get("level") == "abstract"),
+                                  missing=reading.get("missing", []),
+                                  fields={key: value.get("status")
+                                          for key, value in (reading.get("fields") or {}).items()})
+                if save(paper, "verified", {**result, "origin": "seed" if seed else mode}):
+                    queue_done(paper)
+                return result
             except Auth:
                 raise
             except Limit as exc:
-                save(paper, "deferred", {"reason": str(exc)})
+                flags["limited"] = gateway.limit_reason or "limit"
+                if save(paper, "deferred", {"reason": str(exc)}):
+                    queue_retry(paper, "limit")
             except ToolError as exc:
-                save(paper, "error", {"reason": str(exc)})
+                if save(paper, "error", {"reason": str(exc)}):
+                    queue_retry(paper, "error", error=True)
 
         async def screen(paper):
             try:
@@ -106,9 +241,12 @@ class Application:
             except Auth:
                 raise
             except Limit as exc:
-                save(paper, "deferred", {"reason": str(exc)})
+                flags["limited"] = gateway.limit_reason or "limit"
+                if save(paper, "deferred", {"reason": str(exc)}):
+                    queue_retry(paper, "limit")
             except ToolError as exc:
-                save(paper, "error", {"reason": str(exc)})
+                if save(paper, "error", {"reason": str(exc)}):
+                    queue_retry(paper, "error", error=True)
 
         try:
             gateway.event("run_started", mode=mode, revision=revision, model=model.name,
@@ -124,6 +262,7 @@ class Application:
                 for paper in seeds:
                     if not reserve(gateway, 9, 55, 2):
                         break
+                    mark_active(paper, "seed")
                     initial = await screen(paper)
                     if initial:
                         await process(paper, initial, True, [], seed=True)
@@ -133,22 +272,88 @@ class Application:
             snapshot = store.history(topic_id, topic)
             store.execute("UPDATE runs SET snapshot=? WHERE id=?", (dump(snapshot), run))
             gateway.event("snapshot", members=len(snapshot))
+            coverage_gaps = {question.rq_id for question in topic.questions
+                             if not any(question.rq_id in fact.get("rq_ids", [])
+                                        for fact in snapshot)}
+            final_stop = None
+            executed = []
+            seen_keys = {query_key(question) for question in topic.queries}
+            if mode == "live":
+                for row in store.tasks(topic_id, survey_key, "pending", limit=20):
+                    store.update_task(row["id"], state="active", run=run)
+                    if row["kind"] == "read":
+                        task_read.setdefault(row["target"], row["id"])
+                    elif row["kind"] == "verify":
+                        task_verify.append(row)
+                    elif row["kind"] == "expand":
+                        task_expand.append(row)
+                    elif row["kind"] == "note":
+                        store.add_note(topic_id, survey_key, row.get("rq_id"), "task",
+                                       row["target"], run)
+                        store.update_task(row["id"], state="done")
+                if not task_verify:
+                    for question in store.open_questions(topic_id, survey_key, limit=2):
+                        identifier = store.add_task(topic_id, survey_key, "verify",
+                                                    question["question"],
+                                                    rq_id=question["rq_id"],
+                                                    reason="open question", run=run)
+                        store.update_task(identifier, state="active", run=run)
+                        task_verify.append({"id": identifier, "kind": "verify",
+                                            "target": question["question"],
+                                            "rq_id": question["rq_id"]})
             checkpoints = []
             if mode == "live":
-                base, expanded, checkpoints, sources = await discover(gateway, revision, start)
-                # Recover work deferred by earlier runs with the same configuration.
+                async def start_planner(base_map, source_map, seen):
+                    outcome = await plan_run(
+                        gateway, store, run, topic, topic_id, survey_key, "start",
+                        wave=1, units=units, base=base_map, sources=source_map,
+                        coverage_gaps=coverage_gaps, seen_keys=seen, executed=executed)
+                    if outcome.get("limit"):
+                        flags["limited"] = flags["limited"] or outcome["limit"]
+                    queries = outcome.get("queries") or []
+                    executed.extend(query_text(query, topic.categories) for query in queries)
+                    for query in queries:
+                        seen_keys.add(query_key(query))
+                    return queries
+
+                base, expanded, checkpoints, sources = await discover(
+                    gateway, revision, start, start_planner)
+                for row in task_expand:
+                    try:
+                        query = PlannerQuery.model_validate(row.get("payload") or {})
+                    except ValueError:
+                        store.update_task(row["id"], state="dropped",
+                                          reason="invalid query")
+                        continue
+                    additions_task, accepted = await run_queries(
+                        gateway, revision, start, [query], sources, seen_keys)
+                    if not accepted:
+                        store.update_task(row["id"], state="dropped",
+                                          reason="duplicate or denied")
+                        continue
+                    store.update_task(row["id"], state="done")
+                    executed.append(query_text(query, topic.categories))
+                    for version, paper_obj in additions_task.items():
+                        if version not in base:
+                            expanded[version] = paper_obj
+                # Recover work deferred by earlier runs of the same survey
+                # (identical question set), regardless of configuration revision.
                 pending = store.rows("""
-                    SELECT version,result FROM (
-                        SELECT i.version,i.status,i.result,ROW_NUMBER() OVER
-                        (PARTITION BY i.version ORDER BY i.rowid DESC) AS seq
+                    SELECT version,result,meta_key FROM (
+                        SELECT i.version,i.status,i.result,m.question_key AS meta_key,
+                        ROW_NUMBER() OVER (PARTITION BY i.version ORDER BY i.rowid DESC) AS seq
                         FROM items i JOIN runs r ON r.id=i.run
-                        WHERE r.revision=? AND r.mode='live' AND r.id<>?
+                        LEFT JOIN item_meta m ON m.run=i.run AND m.version=i.version
+                        WHERE r.topic=? AND r.mode='live' AND r.id<>?
+                          AND (m.question_key=? OR m.question_key IS NULL)
                     ) WHERE seq=1 AND status='deferred' ORDER BY version
-                """, (revision, run))
+                """, (topic_id, run, question_key(questions_map)))
                 pending_papers = {}
                 for row in pending:
-                    version = row["version"]
                     prior = json.loads(row["result"])
+                    if row["meta_key"] is None and prior.get("questions") != questions_map:
+                        continue
+                    version = row["version"]
                     pending_papers[version] = Paper.model_validate(prior["paper"])
                     if version not in sources:
                         sources[version] = prior.get("discovery_sources", [])
@@ -159,62 +364,412 @@ class Application:
                 candidates = {p.version: p for p in papers}
             if not candidates:
                 gateway.event("no_candidates")
+            def reuse_candidate(paper):
+                prior = store.rows("""
+                    SELECT i.result,i.run,m.question_key AS meta_key FROM items i
+                    JOIN runs r ON r.id=i.run
+                    LEFT JOIN item_meta m ON m.run=i.run AND m.version=i.version
+                    WHERE i.version=? AND r.topic=? AND r.mode=?
+                    AND i.status='verified' AND (m.question_key=? OR m.question_key IS NULL)
+                    ORDER BY i.rowid DESC
+                """, (paper.version, topic_id, mode, question_key(questions_map))) \
+                    if mode != "retry" else []
+                for row in prior:
+                    cached = json.loads(row["result"])
+                    # Reuse only results from the same survey and the same model.
+                    if row["meta_key"] is None and cached.get("questions") != questions_map:
+                        continue
+                    if cached.get("paper") != paper.model_dump():
+                        continue
+                    started = store.rows("SELECT data FROM events WHERE run=? AND "
+                                         "stage='run_started' ORDER BY id LIMIT 1",
+                                         (row["run"],))
+                    prior_model = json.loads(started[0]["data"]).get("model") if started else None
+                    if prior_model == model.name:
+                        return cached
+                return None
+
             ranked, reused = [], []
             fresh = {}
             for paper in candidates.values():
                 if paper.version in version_results:
                     continue
-                prior = store.rows("""
-                    SELECT i.result FROM items i JOIN runs r ON r.id=i.run
-                    WHERE i.version=? AND r.revision=? AND r.mode=?
-                    AND i.status='verified' ORDER BY i.rowid DESC LIMIT 1
-                """, (paper.version, revision, mode)) if mode != "retry" else []
-                if prior:
-                    cached = json.loads(prior[0]["result"])
-                    if cached["paper"] == paper.model_dump():
-                        reused.append((paper, cached))
-                        continue
+                reused_prior = reuse_candidate(paper)
+                if reused_prior is not None:
+                    reused.append((paper, reused_prior))
+                    continue
                 fresh[paper.version] = paper
             if mode == "live":
-                expanded_slots = [v for v in expanded if v in fresh][:min(2, topic.max_candidates)]
-                expanded_only = set(expanded) | {
-                    v for v in pending_papers if v not in base and sources.get(v)
-                    and all(source["origin"] == "expanded" for source in sources[v])
-                }
-                pending_slots = [v for v in pending_papers if v in fresh and v not in expanded_only]
-                ordered = sorted(fresh, key=lambda v: (v not in expanded_only,
-                                 fresh[v].updated or "", v), reverse=True)
-                priority = pending_slots[:topic.max_candidates - len(expanded_slots)]
-                order = dict.fromkeys(priority + expanded_slots + ordered)
+                papers_by_version = {**pending_papers, **base, **expanded}
+                task_papers = {}
+                for version in task_read:
+                    if version in papers_by_version or version in fresh:
+                        continue
+                    prior = store.prior_result(topic_id, survey_key, paper_key(version),
+                                               exclude_run=run, questions=questions_map)
+                    if not prior or not isinstance(prior["result"].get("paper"), dict):
+                        continue
+                    try:
+                        task_papers[version] = Paper.model_validate(
+                            prior["result"]["paper"])
+                    except ValueError:
+                        continue
+                papers_by_version.update(task_papers)
+                fresh.update(task_papers)
+                ingest = {}
+                for index, version in enumerate(expanded):
+                    if version in fresh:
+                        ingest[version] = {"paper": fresh[version],
+                                           "sources": sources.get(version, []),
+                                           "origin": "expanded", "priority": index}
+                for index, version in enumerate(base):
+                    if version in fresh:
+                        ingest[version] = {"paper": fresh[version],
+                                           "sources": sources.get(version, []),
+                                           "origin": "base", "priority": index}
+                for version in pending_papers:
+                    if version in fresh and version not in ingest:
+                        ingest[version] = {"paper": fresh[version],
+                                           "sources": sources.get(version, []),
+                                           "origin": "pending", "priority": None}
+                for version, paper_obj in task_papers.items():
+                    ingest[version] = {"paper": paper_obj,
+                                       "sources": sources.get(version, []),
+                                       "origin": "pending", "priority": None}
+                store.backlog_ingest(topic_id, survey_key, ingest, revive_done=True)
+                store.backlog_sync_deferred(topic_id, survey_key, questions_map)
+                seen_versions = set(base) | set(expanded)
+                store.backlog_mark_pending(topic_id, survey_key, seen_versions)
+                expanded_budget = 2
+                claimed_rows = {}
+                plan_state = {}
+                all_expanded = set(expanded)
+
+                async def run_wave(wave, fresh_wave):
+                    nonlocal expanded_budget, plan_state
+                    admitted_rows = store.backlog_admit(
+                        topic_id, survey_key, topic.max_candidates, now=now_iso(),
+                        run=run, expanded_slots=expanded_budget,
+                        preferred=task_read)
+                    order = []
+                    for row in admitted_rows:
+                        paper = (papers_by_version.get(row["version"])
+                                 or fresh.get(row["version"]))
+                        if paper is None:
+                            try:
+                                paper = Paper.model_validate(row["paper"])
+                            except ValueError:
+                                continue
+                        if row.get("origin") == "expanded":
+                            expanded_budget = max(0, expanded_budget - 1)
+                        claimed_rows[paper.version] = row
+                        order.append(paper)
+                    wave_ranked = []
+                    for paper in order:
+                        if not reserve(gateway, 4, 15):
+                            flags["capacity"] = True
+                            reason = reserve_gap(4, 15)
+                            if reason:
+                                flags["limited"] = flags["limited"] or reason
+                            if save(paper, "deferred",
+                                    {"reason": "Initial screening capacity"}):
+                                queue_retry(paper, "capacity")
+                            continue
+                        mark_active(paper, mode)
+                        initial = await screen(paper)
+                        if initial:
+                            flags["screened"] += 1
+                            wave_ranked.append((paper, initial))
+                    admitted_versions = {paper.version for paper in order}
+                    leftover = [paper for version, paper in fresh_wave.items()
+                                if version not in admitted_versions]
+                    if leftover:
+                        flags["capacity"] = True
+                    for paper in leftover:
+                        if save(paper, "deferred",
+                                {"reason": "Initial screening capacity"}):
+                            queue_retry(paper, "capacity")
+                    ordered = []
+                    if wave == 1 and not abstract_only:
+                        outcome = await plan_run(
+                            gateway, store, run, topic, topic_id, survey_key,
+                            "after_screen", wave=wave, units=units,
+                            ranked=wave_ranked, claimed=claimed_rows, sources=sources,
+                            coverage_gaps=coverage_gaps, seen_keys=seen_keys,
+                            executed=executed)
+                        if outcome.get("limit"):
+                            flags["limited"] = flags["limited"] or outcome["limit"]
+                        if outcome.get("plan"):
+                            plan_state = outcome["plan"]
+                        ordered = outcome.get("ranked") or []
+                    task_probes = [row["target"] for row in task_verify]
+                    if task_probes:
+                        plan_state = dict(plan_state or {})
+                        plan_state["probes"] = list(dict.fromkeys(
+                            (plan_state.get("probes") or []) + task_probes))
+                    if not ordered:
+                        ordered, _entries = rank(
+                            wave_ranked, plan_state or {}, units,
+                            claimed=claimed_rows, sources=sources,
+                            coverage_gaps=coverage_gaps,
+                            yields={row["query"]: row for row in
+                                    store.query_yields(topic_id, survey_key, 50)},
+                            questions=topic.questions)
+                    deep_results, deep_used = [], 0
+                    for paper, initial in ordered:
+                        if not reserve(gateway, 1, 2):
+                            flags["capacity"] = True
+                            reason = reserve_gap(1, 2)
+                            if reason:
+                                flags["limited"] = flags["limited"] or reason
+                            reading = abstract_card(initial.proposal)
+                            details = {"reason": "Verification capacity"}
+                            if any(field["text"] for field in reading["fields"].values()):
+                                details["reading"] = reading
+                                gateway.event("reading_card", version=paper.version,
+                                              level="abstract", verified=False,
+                                              degraded=bool(initial.depth_needed),
+                                              deferred=True, missing=reading["missing"],
+                                              fields={key: value["status"] for key, value
+                                                      in reading["fields"].items()})
+                            if save(paper, "deferred", details):
+                                queue_retry(paper, "capacity")
+                            continue
+                        deep = (not abstract_only
+                                and initial.signal != "clear_negative"
+                                and initial.depth_needed
+                                and deep_used < topic.max_deep
+                                and reserve(gateway, 2, 12, 1))
+                        if (deep and not (initial.proposal.search or "").strip()
+                                and (plan_state or {}).get("probes")):
+                            gap_text = initial.proposal.gap or ""
+                            probe = max(plan_state["probes"],
+                                        key=lambda value: len(plan_tokens(gap_text)
+                                                              & plan_tokens(value)))
+                            initial = initial.model_copy(update={
+                                "proposal": initial.proposal.model_copy(
+                                    update={"search": probe})})
+                            gateway.event("plan_probe", version=paper.version,
+                                          probe=probe, wave=wave)
+                        deep_used += int(deep)
+                        if deep:
+                            gateway.event("deep_read", version=paper.version, wave=wave)
+                        outcome = await process(paper, initial, deep, snapshot)
+                        if deep and outcome:
+                            deep_results.append((paper, outcome))
+                    if deep_results:
+                        focused = {focus["rq_id"] for focus in
+                                   (plan_state or {}).get("focuses", [])}
+                        for paper, result in deep_results:
+                            if not focused:
+                                continue
+                            verdicts = {match.get("id"): match.get("verdict")
+                                        for match in result.get("relevance", [])}
+                            resolved = all(verdicts.get(rq_id)
+                                           in {"supported", "contradicted"}
+                                           for rq_id in focused)
+                            gateway.event("gap_status", version=paper.version,
+                                          focus_rqs=sorted(focused),
+                                          status="resolved" if resolved else "unknown")
+                            if resolved:
+                                for task_row in task_verify:
+                                    if task_row.get("rq_id") in focused:
+                                        store.update_task(task_row["id"], state="done")
+                    return deep_results
+
+                deep_results = await run_wave(1, fresh)
+                if not abstract_only:
+                    outcome = await plan_run(
+                        gateway, store, run, topic, topic_id, survey_key, "after_deep",
+                        wave=1, units=units, deep=deep_results, sources=sources,
+                        coverage_gaps=coverage_gaps, seen_keys=seen_keys,
+                        executed=executed)
+                    if outcome.get("limit"):
+                        flags["limited"] = flags["limited"] or outcome["limit"]
+                    if outcome.get("plan"):
+                        plan_state = outcome["plan"]
+                    final_stop = (outcome.get("plan") or {}).get("stop")
+                    wave_queries = outcome.get("queries") or []
+                    executed_wave = False
+                    if final_stop == "continue" and reserve(gateway, 4, 20, 2):
+                        if wave_queries:
+                            additions, _ = await run_queries(
+                                gateway, revision, start, wave_queries, sources, seen_keys)
+                            executed_wave = True
+                            executed.extend(query_text(query, topic.categories)
+                                            for query in wave_queries)
+                            all_expanded.update(version for version in additions
+                                                if version not in base)
+                            fresh2 = {}
+                            for paper in additions.values():
+                                if paper.version in version_results:
+                                    continue
+                                reused_prior = reuse_candidate(paper)
+                                if reused_prior is not None:
+                                    reused.append((paper, reused_prior))
+                                    continue
+                                fresh2[paper.version] = paper
+                            ingest2 = {}
+                            for index, (version, paper) in enumerate(fresh2.items()):
+                                ingest2[version] = {
+                                    "paper": paper, "sources": sources.get(version, []),
+                                    "origin": "expanded", "priority": index}
+                            store.backlog_ingest(topic_id, survey_key, ingest2,
+                                                 revive_done=True)
+                            seen_versions |= set(additions)
+                            store.backlog_mark_pending(topic_id, survey_key,
+                                                       seen_versions)
+                            papers_by_version.update(fresh2)
+                            fresh.update(fresh2)
+                            gateway.event("wave", wave=2, candidates=len(fresh2),
+                                          queries=len(wave_queries),
+                                          additions=len(additions))
+                            await run_wave(2, fresh2)
+                    if wave_queries and not executed_wave and final_stop == "continue":
+                        for query in wave_queries:
+                            store.add_task(topic_id, survey_key, "expand",
+                                           query_text(query, topic.categories),
+                                           payload=query.model_dump(),
+                                           reason="unexecuted wave 2", run=run)
+                gateway.event("discovery_totals", base=len(base),
+                              expanded_unique=list(all_expanded))
             else:
-                order = fresh
-            for index, version in enumerate(order):
-                paper = fresh[version]
-                if index >= topic.max_candidates or not reserve(gateway, 4, 15):
-                    save(paper, "deferred", {"reason": "Initial screening capacity"})
-                    continue
-                initial = await screen(paper)
-                if initial:
-                    ranked.append((paper, initial))
-            ranked.sort(key=lambda pair: (pair[1].signal == "clear_negative",
-                                          not pair[1].depth_needed, not pair[1].high_priority))
-            deep_used = 0
-            for paper, initial in ranked:
-                if not reserve(gateway, 1, 2):
-                    save(paper, "deferred", {"reason": "Verification capacity"})
-                    continue
-                deep = (not abstract_only and initial.signal != "clear_negative" and initial.depth_needed
-                        and deep_used < topic.max_deep and reserve(gateway, 2, 12, 1))
-                deep_used += int(deep)
-                await process(paper, initial, deep, snapshot)
+                papers = list(fresh.values())
+                order, leftover = (papers[:topic.max_candidates],
+                                   papers[topic.max_candidates:])
+                for paper in order:
+                    if not reserve(gateway, 4, 15):
+                        flags["capacity"] = True
+                        reason = reserve_gap(4, 15)
+                        if reason:
+                            flags["limited"] = flags["limited"] or reason
+                        if save(paper, "deferred",
+                                {"reason": "Initial screening capacity"}):
+                            queue_retry(paper, "capacity")
+                        continue
+                    mark_active(paper, mode)
+                    initial = await screen(paper)
+                    if initial:
+                        flags["screened"] += 1
+                        ranked.append((paper, initial))
+                if leftover:
+                    flags["capacity"] = True
+                for paper in leftover:
+                    if save(paper, "deferred",
+                            {"reason": "Initial screening capacity"}):
+                        queue_retry(paper, "capacity")
+                ranked.sort(key=lambda pair: (
+                    pair[1].signal == "clear_negative",
+                    not pair[1].depth_needed, not pair[1].high_priority))
+                deep_used = 0
+                for paper, initial in ranked:
+                    if not reserve(gateway, 1, 2):
+                        flags["capacity"] = True
+                        reason = reserve_gap(1, 2)
+                        if reason:
+                            flags["limited"] = flags["limited"] or reason
+                        reading = abstract_card(initial.proposal)
+                        details = {"reason": "Verification capacity"}
+                        if any(field["text"] for field in reading["fields"].values()):
+                            details["reading"] = reading
+                            gateway.event("reading_card", version=paper.version,
+                                          level="abstract", verified=False,
+                                          degraded=bool(initial.depth_needed),
+                                          deferred=True, missing=reading["missing"],
+                                          fields={key: value["status"] for key, value
+                                                  in reading["fields"].items()})
+                        if save(paper, "deferred", details):
+                            queue_retry(paper, "capacity")
+                        continue
+                    deep = (not abstract_only
+                            and initial.signal != "clear_negative"
+                            and initial.depth_needed
+                            and deep_used < topic.max_deep
+                            and reserve(gateway, 2, 12, 1))
+                    deep_used += int(deep)
+                    await process(paper, initial, deep, snapshot)
             for paper, cached in reused:
                 if not abstract_only:
                     cached["comparison"] = await compare(gateway, paper, cached, snapshot, False)
-                save(paper, "verified", cached)
+                if save(paper, "verified", cached):
+                    queue_done(paper)
                 gateway.event("facts_reused", version=paper.version)
+            matrix_data = None
+            cancel = store.rows("SELECT cancel FROM runs WHERE id=?", (run,))
+            if not (cancel and cancel[0]["cancel"]):
+                try:
+                    matrix_data = await build_matrix(
+                        gateway, store, run, topic, topic_id, snapshot,
+                        abstract_only=abstract_only)
+                except Auth:
+                    raise
+                except asyncio.CancelledError:
+                    raise
+                except Exception as exc:
+                    gateway.event("matrix_dropped", reason=type(exc).__name__)
+                    matrix_data = None
+            if matrix_data and (matrix_data["summary"]["rows"]
+                                or matrix_data["summary"]["abstract"]):
+                cancel = store.rows("SELECT cancel FROM runs WHERE id=?", (run,))
+                if not (cancel and cancel[0]["cancel"]):
+                    store.save_matrix(run, question_key(questions_map), matrix_data)
+            if mode == "live":
+                cancel = store.rows("SELECT cancel FROM runs WHERE id=?", (run,))
+                if not (cancel and cancel[0]["cancel"]):
+                    try:
+                        record_yields(store, gateway, run, topic_id, survey_key)
+                    except Exception as exc:
+                        gateway.event("query_yield_dropped",
+                                      reason=type(exc).__name__)
+                try:
+                    record_corrections(store, gateway, run, topic, topic_id, survey_key)
+                except Exception as exc:
+                    gateway.event("corrections_dropped", reason=type(exc).__name__)
+                try:
+                    await build_state(store, gateway, run, topic, topic_id, survey_key,
+                                      store.corrections(run))
+                except Auth:
+                    raise
+                except asyncio.CancelledError:
+                    raise
+                except Exception as exc:
+                    gateway.event("state_dropped", reason=type(exc).__name__)
+                try:
+                    store.finish_tasks(run)
+                except Exception as exc:
+                    gateway.event("tasks_dropped", reason=type(exc).__name__)
             if (any(state != "verified" for state in version_results.values())
                     or any(checkpoint[3] for checkpoint in checkpoints)):
                 status = "partial"
+            if mode == "live":
+                counts = store.backlog_counts(topic_id, survey_key)
+                positives = 0
+                for row in store.rows("SELECT result FROM items WHERE run=? "
+                                      "AND status='verified'", (run,)):
+                    try:
+                        result = json.loads(row["result"])
+                    except (TypeError, ValueError):
+                        continue
+                    if (result.get("origin") != "seed"
+                            and result.get("decision") in {"include", "review"}):
+                        positives += 1
+                eligible = counts.get("new", 0) + counts.get("queued", 0)
+                if flags["limited"]:
+                    terminate("budget", detail=flags["limited"])
+                elif eligible == 0 and final_stop == "gap_resolved":
+                    terminate("gap_resolved")
+                elif eligible == 0:
+                    terminate("drained")
+                elif final_stop == "coverage_sufficient":
+                    terminate("coverage_sufficient")
+                elif flags["capacity"]:
+                    terminate("capacity")
+                elif flags["screened"] and positives == 0:
+                    terminate("low_yield")
+                else:
+                    terminate("completed")
+            else:
+                terminate("completed")
             with store.transaction() as db:
                 db.execute("BEGIN IMMEDIATE")
                 cancelled = db.execute("SELECT cancel FROM runs WHERE id=?", (run,)).fetchone()[0]
@@ -225,115 +780,1030 @@ class Application:
         except Limit as exc:
             status = "partial"
             gateway.event("run_limited", reason=str(exc))
+            terminate("budget", detail=gateway.limit_reason or "limit")
         except (Auth, ToolError) as exc:
             status = "error"
             gateway.event("run_error", reason=str(exc))
+            terminate("error", detail=type(exc).__name__)
         except Exception as exc:
             status = "error"
             gateway.event("run_error", reason=type(exc).__name__)
+            terminate("error", detail=type(exc).__name__)
         finally:
             requested = self.stops.pop(run, None)
             if requested is not None:
                 gateway.event("stopped", elapsed_ms=round((time.monotonic() - requested) * 1000))
+            store.defer_active(run)
+            store.backlog_release(run)
+            store.release_tasks(run)
+            if not flags["terminated"]:
+                terminate("cancelled")
             store.execute("UPDATE runs SET status=CASE WHEN cancel=1 THEN 'cancelled' ELSE ? END,"
-                          "ended=CURRENT_TIMESTAMP WHERE id=?", (status, run))
+                          "ended=? WHERE id=?", (status, now_iso(), run))
+
+
+STATE_INSTRUCTION = (
+    "Summarize the current research understanding for each configured RQ using only the "
+    "provided verified results and prior state. Do not add facts, papers, requirements or "
+    "new questions. resolved_questions may only repeat open questions listed in "
+    "prior_state for that RQ; leave it empty when uncertain. changes must be short "
+    "statements about new, refuted or converged understanding. confidence is a judgment "
+    "of how well the verified evidence covers the RQ.")
+
+
+def _latest_results(store, topic, topic_id, survey_key):
+    questions = current_questions(topic)
+    excluded = store.excluded_papers(topic_id, topic)
+    latest = {}
+    for row in store.rows("""
+        SELECT i.run,i.version,i.result,m.question_key AS meta_key FROM items i
+        JOIN runs r ON r.id=i.run
+        LEFT JOIN item_meta m ON m.run=i.run AND m.version=i.version
+        WHERE r.topic=? AND i.status='verified'
+          AND (m.question_key=? OR m.question_key IS NULL)
+        ORDER BY i.rowid DESC
+    """, (topic_id, survey_key)):
+        try:
+            result = json.loads(row["result"])
+        except (TypeError, ValueError):
+            continue
+        if not isinstance(result, dict):
+            continue
+        if row["meta_key"] is None and result.get("questions") != questions:
+            continue
+        key = paper_key(row["version"])
+        if key in latest or key in excluded:
+            continue
+        latest[key] = {"run": row["run"], "version": row["version"], "result": result}
+    return latest
+
+
+def record_corrections(store, gateway, run, topic, topic_id, survey_key):
+    """Deterministic same-paper belief changes plus model-declared supersedes."""
+    questions = current_questions(topic)
+    reused = {json.loads(row["data"]).get("version") for row in store.rows(
+        "SELECT data FROM events WHERE run=? AND stage='facts_reused'", (run,))}
+    count = 0
+
+    for row in store.results(run):
+        if count >= 20:
+            break
+        if row["status"] != "verified":
+            continue
+        result = row["result"]
+        if result.get("origin") == "seed":
+            continue
+        paper = result.get("paper") or {}
+        version = paper.get("version")
+        if not version:
+            continue
+        prior = store.prior_result(topic_id, survey_key, paper_key(version),
+                                   exclude_run=run, questions=questions)
+        if not prior:
+            continue
+        before = prior["result"]
+
+        def add(kind, field, old, new, fact_ids=()):
+            nonlocal count
+            if count >= 20 or old == new:
+                return
+            store.add_correction(run, topic_id, survey_key, version, kind, field,
+                                 "" if old is None else str(old)[:300],
+                                 "" if new is None else str(new)[:300], fact_ids)
+            gateway.event("correction", version=version, kind=kind, field=field)
+            count += 1
+
+        add("decision", "decision", before.get("decision"), result.get("decision"))
+        add("priority", "priority", before.get("priority"), result.get("priority"))
+        old_rel = {m.get("id"): m.get("verdict") for m in before.get("relevance", [])}
+        new_rel = {m.get("id"): m.get("verdict") for m in result.get("relevance", [])}
+        for rq_id in sorted(set(old_rel) | set(new_rel)):
+            add("relevance", rq_id, old_rel.get(rq_id), new_rel.get(rq_id))
+        old_rules, new_rules = before.get("rules", {}), result.get("rules", {})
+        for rule_id in sorted(set(old_rules) | set(new_rules)):
+            add("rule", rule_id, old_rules.get(rule_id), new_rules.get(rule_id))
+        old_fields = (before.get("reading") or {}).get("fields") or {}
+        new_fields = (result.get("reading") or {}).get("fields") or {}
+        for name in READING_FIELDS:
+            old_field, new_field = old_fields.get(name) or {}, new_fields.get(name) or {}
+            add("card", name, old_field.get("text") or old_field.get("status"),
+                new_field.get("text") or new_field.get("status"))
+        old_gaps = set(before.get("unresolved_gaps") or [])
+        new_gaps = set(result.get("unresolved_gaps") or [])
+        for gap in sorted(new_gaps - old_gaps):
+            add("gap", "added", None, gap)
+        for gap in sorted(old_gaps - new_gaps):
+            add("gap", "removed", gap, None)
+        prior_facts = {fact.get("id"): fact for fact in before.get("facts", [])}
+        for fact_id in ([] if version in reused else result.get("supersedes", []) or []):
+            fact = prior_facts.get(fact_id)
+            if fact:
+                add("fact", "supersedes", fact.get("statement"),
+                    "; ".join(fact.get("statement", "")
+                              for fact in result.get("facts", [])[:2]),
+                    [fact_id])
+    return count
+
+
+async def build_state_impl(store, gateway, run, topic, topic_id, survey_key, corrections):
+    latest = _latest_results(store, topic, topic_id, survey_key)
+    prior_state = {entry["rq_id"]: entry["state"]
+                   for entry in store.latest_state(topic_id, survey_key)}
+    matrix = store.latest_matrix(survey_key) or {}
+    statuses = {entry.get("rq_id"): entry.get("status")
+                for entry in matrix.get("questions", [])}
+    version_rqs = {}
+    for entry in latest.values():
+        version_rqs[entry["version"]] = [
+            match.get("id") for match in entry["result"].get("relevance", [])
+            if match.get("verdict") == "supported"]
+    all_keys = sorted({paper_key(entry["version"]) for entry in latest.values()})
+    base = {}
+    for index, question in enumerate(topic.questions, 1):
+        rq_id = question.rq_id
+        papers = facts = fulltext = 0
+        decisions = {key: 0 for key in ("include", "review", "skip")}
+        gaps = set()
+        answered_rules, relevance_answered = set(), False
+        for entry in latest.values():
+            result = entry["result"]
+            match = next((item for item in result.get("relevance", [])
+                          if item.get("id") == rq_id), None)
+            if match and match.get("verdict") == "supported":
+                papers += 1
+                decision = result.get("decision")
+                if decision in decisions:
+                    decisions[decision] += 1
+                if (result.get("reading") or {}).get("level") == "fulltext":
+                    fulltext += 1
+            if match and match.get("verdict") in {"supported", "contradicted"}:
+                relevance_answered = True
+            for fact in result.get("facts", []):
+                if fact.get("decision_basis") and rq_id in fact.get("rq_ids", []):
+                    facts += 1
+            rules = result.get("rules", {})
+            for position in range(1, len(question.requirements) + 1):
+                if rules.get(f"R{index}.{position}") in {"satisfied", "violated"}:
+                    answered_rules.add(position)
+        if not relevance_answered:
+            gaps.add(question.text)
+        for position, requirement in enumerate(question.requirements, 1):
+            if position not in answered_rules:
+                gaps.add(requirement)
+        for row in store.open_questions(topic_id, survey_key, rq_id=rq_id, limit=10):
+            gaps.add(row["question"])
+        prior = prior_state.get(rq_id) or {}
+        prior_keys = set((prior.get("coverage") or {}).get("paper_keys", []))
+        changes = []
+        for entry in latest.values():
+            if entry["run"] != run:
+                continue
+            if paper_key(entry["version"]) in prior_keys:
+                continue
+            result = entry["result"]
+            if rq_id in version_rqs.get(entry["version"], []):
+                changes.append({"kind": "new",
+                                "text": f"新增核查 {entry['version']}"
+                                        f"（{result.get('decision') or '—'}）"})
+        for correction in corrections:
+            rqs = ([correction["field"]] if correction["kind"] == "relevance"
+                   else version_rqs.get(correction["version"], []))
+            if correction["kind"] == "rule":
+                rqs = [q.rq_id for pos, q in enumerate(topic.questions, 1)
+                       if correction["field"].startswith(f"R{pos}.")] or rqs
+            if rq_id in rqs:
+                changes.append({
+                    "kind": "corrected" if correction["kind"] == "fact" else "refuted",
+                    "text": (f"{correction['version']} · {correction['kind']}/"
+                             f"{correction['field']}：{correction['before']} → "
+                             f"{correction['after']}")[:300]})
+        base[rq_id] = {
+            "rq_id": rq_id,
+            "status": statuses.get(rq_id) or ("single" if papers == 1 else "no_papers"),
+            "confidence": "high" if facts >= 5 else "medium" if facts else "low",
+            "coverage": {"papers": papers, "facts": facts, **decisions,
+                         "fulltext": fulltext, "verified": len(latest),
+                         "paper_keys": all_keys,
+                         "matrix_rows": sum(len(entry.get("rows", []))
+                                            for entry in matrix.get("questions", [])
+                                            if entry.get("rq_id") == rq_id),
+                         "queued": store.backlog_counts(topic_id, survey_key).get("queued", 0)},
+            "open_questions": sorted(gaps)[:6],
+            "changes": changes[:3],
+            "summary": None, "run": run, "model": None,
+        }
+    model_name = gateway.model.name if gateway.model else None
+    draft = None
+    if not (gateway.requests + 1 <= topic.max_requests and gateway.remaining() >= 5
+            and gateway.can_reserve(1)):
+        gateway.event("state_unavailable", reason="capacity")
+    if (gateway.requests + 1 <= topic.max_requests and gateway.remaining() >= 5
+            and gateway.can_reserve(1)):
+        context = {
+            "questions": [question.model_dump() for question in topic.questions],
+            "prior_state": [{"rq_id": rq_id, "summary": state.get("summary"),
+                             "open_questions": state.get("open_questions", [])[:6],
+                             "confidence": state.get("confidence")}
+                            for rq_id, state in prior_state.items()],
+            "current": [{"rq_id": rq_id, "status": state["status"],
+                         "coverage": state["coverage"],
+                         "open_questions": state["open_questions"]}
+                        for rq_id, state in base.items()],
+            "verified": [
+                {"version": entry["version"],
+                 "title": ((entry["result"].get("paper") or {}).get("title") or "")[:200],
+                 "decision": entry["result"].get("decision"),
+                 "relevance": [{"id": match.get("id"), "verdict": match.get("verdict")}
+                               for match in entry["result"].get("relevance", [])],
+                 "method": ((((entry["result"].get("reading") or {}).get("fields") or {})
+                             .get("method") or {}).get("text") or "")[:200],
+                 "limitation": ((((entry["result"].get("reading") or {}).get("fields") or {})
+                                 .get("limitation") or {}).get("text") or "")[:200],
+                 "unresolved_gaps": (entry["result"].get("unresolved_gaps") or [])[:4]}
+                for entry in latest.values() if entry["run"] == run][:8],
+            "corrections": [{"version": row["version"], "kind": row["kind"],
+                             "field": row["field"], "before": row["before"],
+                             "after": row["after"]} for row in corrections[:12]],
+            "matrix": {"status": statuses,
+                       "boundaries": [boundary.get("text", "")[:200]
+                                      for boundary in matrix.get("boundaries", [])][:4]},
+        }
+        try:
+            draft = await gateway.ask("state", STATE_INSTRUCTION, context, StateDraft,
+                                      reserve_followup=1)
+        except Auth:
+            raise
+        except Limit:
+            gateway.event("state_unavailable", reason=gateway.limit_reason or "limit")
+            draft, model_name = None, None
+        except ToolError as exc:
+            gateway.event("state_unavailable", reason=type(exc).__name__)
+            draft, model_name = None, None
+    if draft:
+        for item in draft.rqs:
+            if item.rq_id not in base:
+                continue
+            known = set(base[item.rq_id]["open_questions"]) | {
+                row["question"] for row in store.open_questions(
+                    topic_id, survey_key, rq_id=item.rq_id, limit=10)}
+            resolved = [text for text in item.resolved_questions if text in known]
+            rejected = [text for text in item.resolved_questions if text not in known]
+            if rejected:
+                gateway.event("state_rejected", rq_id=item.rq_id, count=len(rejected))
+            for text in resolved:
+                store.resolve_question(topic_id, survey_key, item.rq_id, text, run)
+            state = base[item.rq_id]
+            state["summary"] = item.summary
+            state["confidence"] = item.confidence
+            state["open_questions"] = [text for text in state["open_questions"]
+                                       if text not in resolved][:6]
+            state["changes"] = ([{"kind": "converged", "text": f"已解决：{text}"[:300]}
+                                 for text in resolved]
+                                + state["changes"]
+                                + [{"kind": change.kind, "text": change.text}
+                                   for change in item.changes])[:5]
+            state["resolved_questions"] = resolved
+            state["model"] = model_name
+    for rq_id, state in base.items():
+        store.save_state(run, topic_id, survey_key, rq_id, state, state.get("model"))
+        store.upsert_open_questions(topic_id, survey_key, rq_id,
+                                    state["open_questions"], run)
+    gateway.event("state", rqs=len(base), model=model_name)
+    return list(base.values())
+
+
+build_state = build_state_impl
+
+
+def record_yields(store, gateway, run, topic_id, survey_key):
+    """Attribute this run's discovery exposure and outcomes to queries."""
+    discovery = [json.loads(row["data"]) for row in store.rows(
+        "SELECT data FROM events WHERE run=? AND stage='discovery' ORDER BY id", (run,))]
+    if not discovery:
+        return {}
+    sources = {}
+    for entry in discovery:
+        query = entry.get("query")
+        for version in entry.get("versions", []):
+            sources.setdefault(version, []).append(
+                {"query": query, "origin": entry.get("origin")})
+    screened = {json.loads(row["data"]).get("version") for row in store.rows(
+        "SELECT data FROM events WHERE run=? AND stage='screen_candidate'", (run,))}
+    deep = {json.loads(row["data"]).get("version") for row in store.rows(
+        "SELECT data FROM events WHERE run=? AND stage='deep_read'", (run,))}
+    positive = set()
+    for row in store.results(run):
+        result = row["result"]
+        if (row["status"] == "verified" and result.get("origin") != "seed"
+                and result.get("decision") in {"include", "review"}):
+            positive.add(result["paper"]["version"])
+    families = {}
+    for plan in store.plans(run):
+        for item in plan["plan"].get("queries", []):
+            if item.get("query"):
+                families[item["query"]] = item.get("family")
+    rows = {}
+    for version, entries in sources.items():
+        for index, entry in enumerate(entries):
+            query = entry.get("query")
+            if not query:
+                continue
+            row = rows.setdefault(query, {
+                "query": query, "family": families.get(query),
+                "origin": entry.get("origin"), "candidates": 0,
+                "unique_candidates": 0, "screened": 0, "deep": 0, "positive": 0})
+            row["candidates"] += 1
+            if len(entries) == 1:
+                row["unique_candidates"] += 1
+            if index == 0:
+                row["screened"] += int(version in screened)
+                row["deep"] += int(version in deep)
+                row["positive"] += int(version in positive)
+    store.record_query_yield(run, topic_id, survey_key, list(rows.values()))
+    gateway.event("query_yield", queries=len(rows),
+                  positive=sum(row["positive"] for row in rows.values()))
+    return rows
+
+
+def estimate(store, topic_id, survey_key, topic):
+    """Rolling per-stage costs and a round estimate for the remaining queue."""
+    runs = store.rows("""
+        SELECT MIN(r.rowid) AS seq,r.id FROM runs r JOIN item_meta m ON m.run=r.id
+        WHERE r.topic=? AND m.question_key=? AND r.mode='live'
+        GROUP BY r.id ORDER BY seq DESC LIMIT 5
+    """, (topic_id, survey_key))
+    samples = {}
+    run_cost = {row["id"]: Decimal(0) for row in runs}
+    if runs:
+        marks = ",".join("?" * len(runs))
+        for row in store.rows(f"SELECT run,stage,cost,reserved,status FROM requests "
+                              f"WHERE run IN ({marks})", tuple(r["id"] for r in runs)):
+            value = row["cost"] if row["cost"] is not None else row["reserved"]
+            try:
+                run_cost[row["run"]] += Decimal(value or "0")
+            except (ArithmeticError, TypeError, ValueError):
+                continue
+            if row["status"] != "ok":
+                continue
+            try:
+                samples.setdefault(row["stage"], []).append(Decimal(row["cost"] or "0"))
+            except (ArithmeticError, TypeError, ValueError):
+                continue
+
+    average_run = (sum(run_cost.values(), Decimal(0)) / len(run_cost)) if run_cost else None
+
+    def average(*stages):
+        values = [value for stage in stages for value in samples.get(stage, [])]
+        return sum(values, Decimal(0)) / len(values) if values else None
+
+    triage = average("triage")
+    analyze = average("analyze")
+    verify = average("verify")
+    deep = analyze + verify if analyze is not None and verify is not None else None
+    counts = store.backlog_counts(topic_id, survey_key)
+    queued = counts.get("new", 0) + counts.get("queued", 0)
+    fraction = Decimal(str(min(1.0, topic.max_deep / max(1, topic.max_candidates))))
+    remaining = None
+    if queued and (triage is not None or deep is not None):
+        per = Decimal(0)
+        if triage is not None:
+            per += triage
+        if deep is not None:
+            per += deep * fraction
+        remaining = per * queued
+    cycles = store.rows("SELECT id,budget FROM cycles WHERE topic=? AND question_key=? "
+                        "AND status='open' ORDER BY rowid DESC LIMIT 1",
+                        (topic_id, survey_key))
+    cycle = cycles[0] if cycles else None
+    spent = store.cycle_spend(cycle["id"]) if cycle else None
+    rounds = None
+    if remaining is not None and average_run and average_run > 0:
+        rounds = int((remaining / average_run).to_integral_value(rounding=ROUND_CEILING))
+    estimated_cycles = None
+    if cycle and cycle["budget"] is not None and remaining is not None:
+        cap = Decimal(cycle["budget"])
+        if cap > 0 and remaining > 0:
+            estimated_cycles = int(
+                (remaining / cap).to_integral_value(rounding=ROUND_CEILING))
+    return {
+        "backlog": counts, "queued": queued,
+        "unit": {"triage": str(triage) if triage is not None else None,
+                 "deep": str(deep) if deep is not None else None},
+        "average_run_cost": str(average_run) if average_run is not None else None,
+        "cycle": ({"id": cycle["id"], "budget": cycle["budget"], "spent": str(spent)}
+                  if cycle else None),
+        "remaining_cost": str(remaining) if remaining is not None else None,
+        "estimated_rounds": rounds,
+        "estimated_cycles": estimated_cycles,
+    }
 
 
 def brief(store, run):
     from html import escape
     from urllib.parse import quote
 
+    from .domain import Topic
+
     def markdown(text):
         line = escape(" ".join(str(text).split()), quote=False)
-        return "".join("\\" + character if character in "\\[]*_!`|~:#" else character
+        return "".join("\\" + character if character in "\\[]*_!`|~#" else character
                        for character in line)
 
-    state = store.rows("SELECT status,snapshot FROM runs WHERE id=?", (run,))[0]
+    state = store.rows("SELECT topic,status,snapshot,revision,started,ended FROM runs WHERE id=?",
+                       (run,))[0]
     history = {entry["id"]: entry for entry in json.loads(state["snapshot"] or "[]")}
-    lines = ["# PaperWatch 阅读简报", "", f"运行状态：{state['status']}", "",
-             "结论限于本轮访问的证据和课题历史。", ""]
+    config = store.rows("SELECT config FROM revisions WHERE id=?", (state["revision"],))
+    topic = Topic.model_validate_json(config[0]["config"]) if config else None
+    questions = [q.model_dump() for q in topic.questions] if topic else []
     rows = store.results(run)
-    for row in rows:
+    matrix = store.matrix(run)
+    plans = store.plans(run)
+    states = store.state_for_run(run)
+    corrections = store.corrections(run)
+    verified = [row for row in rows if row["status"] == "verified"]
+    findings = [row for row in verified if row["result"].get("origin") != "seed"]
+    seeds = [row for row in verified if row["result"].get("origin") == "seed"]
+    pending = [row for row in rows if row["status"] != "verified"]
+    if not questions:
+        seen = set()
+        for row in verified:
+            for rq_id, question in row["result"].get("questions", {}).items():
+                if rq_id not in seen:
+                    seen.add(rq_id)
+                    questions.append({"rq_id": rq_id, **question})
+    counts = {key: sum(row["result"].get("decision") == key for row in findings)
+              for key in ("include", "review", "skip")}
+    high = sum(row["result"].get("priority") == "high" for row in findings)
+    status_label = {"completed": "完成", "partial": "部分完成", "error": "失败",
+                    "cancelled": "已停止", "interrupted": "中断", "running": "运行中"}
+    decision_label = {"include": "推荐阅读", "review": "待复核", "skip": "未推荐"}
+    field_label = {"method": "方法", "contribution": "贡献", "baseline": "基线",
+                   "metric": "指标", "limitation": "局限"}
+    reading_label = {"verified": "已核实", "unsupported": "未核实（未获支持）",
+                     "uncited": "未核实（未引用）", "abstract_only": "摘要级未核实"}
+    comparison_label = {"compared": "已比较", "no_baseline": "无历史快照",
+                        "no_match": "有界检索无有效对照", "insufficient": "证据不足",
+                        "not_applicable": "不适用"}
+    mode = topic.mode if topic else "unknown"
+    requests = store.rows("SELECT cost,status FROM requests WHERE run=?", (run,))
+    cost = sum((Decimal(row["cost"]) for row in requests), Decimal(0))
+    durations = store.rows("SELECT started,ended FROM runs WHERE id=?", (run,))[0]
+    snapshot_event = store.rows("SELECT data FROM events WHERE run=? AND stage='snapshot' "
+                                "ORDER BY id DESC LIMIT 1", (run,))
+    snapshot_size = (json.loads(snapshot_event[0]["data"]).get("members", 0)
+                     if snapshot_event else len(history))
+    discovery = [json.loads(row["data"]) for row in store.rows(
+        "SELECT data FROM events WHERE run=? AND stage='discovery' ORDER BY id", (run,))]
+    totals = [json.loads(row["data"]) for row in store.rows(
+        "SELECT data FROM events WHERE run=? AND stage='discovery_totals' ORDER BY id", (run,))]
+    unique_expanded = totals[-1].get("expanded_unique", []) if totals else []
+    base_queries = [item for item in discovery if item["origin"] == "base"]
+    expanded_queries = [item for item in discovery if item["origin"] == "expanded"]
+
+    lines = ["# PaperWatch 阅读简报", "",
+             f"研究模式：{mode} · 运行状态：{status_label.get(state['status'], state['status'])}",
+             ""]
+    if questions:
+        lines.extend(["研究问题：", *[f"- {markdown(q['rq_id'])} · {markdown(q['text'])}"
+                                     for q in questions], ""])
+    lines.extend([
+        f"本轮候选 {len(findings) + len(pending)} 篇：已核查 {len(findings)} 篇，其中推荐阅读 "
+        f"{counts['include']}（高价值 {high}）、待复核 {counts['review']}、未推荐 "
+        f"{counts['skip']}；未核查 {len(pending)} 篇，其中延期 "
+        f"{sum(row['status'] == 'deferred' for row in pending)}、失败 "
+        f"{sum(row['status'] == 'error' for row in pending)}。",
+        f"来源覆盖：固定查询 {len(base_queries)} 条、扩展查询 {len(expanded_queries)} 条，"
+        f"扩展独有候选 {len(unique_expanded)} 篇。历史快照 {snapshot_size} 条事实。",
+        f"成本 ${cost} · 模型请求 {len(requests)} 次 · 起止 {durations['started']} 至 "
+        f"{durations['ended'] or '—'}。",
+    ])
+    survey = question_key({q["rq_id"]: q for q in questions}) if questions else None
+    task_counts = ({row["state"]: row["n"] for row in store.rows(
+        "SELECT state,COUNT(*) AS n FROM tasks WHERE topic=? AND question_key=? "
+        "GROUP BY state", (state["topic"], survey))} if survey else {})
+    if task_counts.get("pending") or task_counts.get("active"):
+        lines.append(f"待办任务：待执行 {task_counts.get('pending', 0)}、进行中 "
+                     f"{task_counts.get('active', 0)}、已完成 "
+                     f"{task_counts.get('done', 0)}、已放弃 "
+                     f"{task_counts.get('dropped', 0)}。")
+
+    def card_fields(reading):
+        fields = reading.get("fields") if isinstance(reading, dict) else None
+        return fields if isinstance(fields, dict) else {}
+
+    cards = []
+    for row in findings:
+        if any(isinstance(field, dict) and field.get("text")
+               for field in card_fields(row["result"].get("reading")).values()):
+            cards.append(row)
+    if cards:
+        fulltext = [row for row in cards
+                    if row["result"]["reading"].get("level") == "fulltext"]
+        abstract = [row for row in cards
+                    if row["result"]["reading"].get("level") == "abstract"]
+        complete = sum(bool(row["result"]["reading"].get("verified")) for row in fulltext)
+        loose = sum(1 for row in fulltext
+                    for field in card_fields(row["result"]["reading"]).values()
+                    if isinstance(field, dict) and field.get("text")
+                    and field.get("status") in {"unsupported", "uncited"})
+        lines.append(f"阅读卡片：全文 {len(fulltext)} 篇（卡片级已核实 {complete}）、"
+                     f"摘要级 {len(abstract)} 篇；全文卡片未核实字段 {loose} 个。")
+    if matrix:
+        summary = matrix.get("summary") or {}
+        matrix_counts = summary.get("counts") or {}
+        lines.append(
+            f"横向比较：{summary.get('questions', 0)} 个 RQ"
+            f"（已比较 {matrix_counts.get('compared', 0)}、"
+            f"证据不足 {matrix_counts.get('insufficient', 0)}、"
+            f"不可用 {matrix_counts.get('unavailable', 0)}、"
+            f"单一 {matrix_counts.get('single', 0)}、"
+            f"无条目 {matrix_counts.get('no_papers', 0)}）；"
+            f"全文 {summary.get('fulltext', 0)} 篇"
+            f"（历史 {summary.get('history', 0)}，矩阵 {summary.get('rows', 0)} 行）、"
+            f"仅摘要 {summary.get('abstract', 0)} 篇。")
+    lines.extend([
+        "",
+        "结论限于本轮已访问的证据和该课题历史；覆盖只代表观察到的返回窗口。",
+        "",
+    ])
+
+    def page_links(fact, version):
+        paper = quote(version, safe="/")
+        pages = dict.fromkeys(evidence["page_index"] + 1 for evidence in fact["evidence"]
+                              if evidence["page_index"] is not None)
+        if not pages:
+            return f"[摘要](https://arxiv.org/abs/{paper})"
+        return ", ".join(f"[第 {page} 页](https://arxiv.org/pdf/{paper}#page={page})"
+                         for page in pages)
+
+    def render_reading(reading, paper_version):
+        level = "全文" if reading.get("level") == "fulltext" else "摘要级"
+        lines.append(f"- 阅读卡片 · {level} · "
+                     f"{'已核实' if reading.get('verified') else '未全部核实'}")
+        fields = card_fields(reading)
+        for name, label in field_label.items():
+            field = fields.get(name)
+            if not isinstance(field, dict) or not field.get("text"):
+                lines.append(f"  - {label} · 未提供")
+                continue
+            line = (f"  - {label} · {markdown(field['text'])} · "
+                    f"{reading_label.get(field.get('status'), field.get('status', '—'))}")
+            if field.get("status") == "verified" and field.get("evidence"):
+                line += " · " + page_links({"evidence": field["evidence"]}, paper_version)
+            lines.append(line)
+
+    def truncate(text, cap):
+        text = " ".join(str(text).split())
+        return text if len(text) <= cap else text[:cap].rstrip() + "…"
+
+    facts_by_id = {}
+    for row in verified:
+        version = row["result"]["paper"]["version"]
+        for fact in row["result"].get("facts", []):
+            facts_by_id[fact["id"]] = {**fact, "version": version}
+    matrix_facts = (matrix or {}).get("fact_index") or {}
+
+    def matrix_fact_links(fact_ids):
+        links = []
+        for fact_id in fact_ids or []:
+            fact = facts_by_id.get(fact_id)
+            if fact:
+                links.append(f"{markdown(truncate(fact.get('statement', ''), 120))} · "
+                             f"{page_links(fact, fact['version'])}")
+                continue
+            stored = matrix_facts.get(fact_id)
+            if not stored:
+                continue
+            version = stored.get("version") or ""
+            pages = stored.get("pages") or []
+            quoted = quote(version, safe="/")
+            if pages:
+                link = ", ".join(f"[第 {page} 页](https://arxiv.org/pdf/{quoted}#page={page})"
+                                 for page in pages)
+            else:
+                link = f"[摘要](https://arxiv.org/abs/{quoted})"
+            links.append(f"{markdown(truncate(stored.get('statement', ''), 120))} · {link}")
+        return links
+
+    def matrix_cell(field, version):
+        if not isinstance(field, dict) or not field.get("text"):
+            return "未提供"
+        text = markdown(truncate(field["text"], 90))
+        if field.get("status") != "verified":
+            return text + "〔未核实〕"
+        pages = (field.get("pages") or [])[:2]
+        if not pages:
+            return text
+        quoted = quote(version, safe="/")
+        return text + " " + ", ".join(
+            f"[第 {page} 页](https://arxiv.org/pdf/{quoted}#page={page})" for page in pages)
+
+    def abstract_cell(field):
+        if not isinstance(field, dict) or not field.get("text"):
+            return "未提供"
+        text = markdown(truncate(field["text"], 90))
+        return text if field.get("status") == "verified" else text + "〔未核实〕"
+
+    def matrix_row(row):
+        version = row.get("version") or ""
+        quoted = quote(version, safe="/")
+        title = markdown(truncate(row.get("title") or version, 60))
+        role = {"finding": "发现", "seed": "种子", "history": "历史"}.get(row.get("role"), "—")
+        conclusion = decision_label.get(row.get("decision"), "—")
+        cells_out = [f"[{title}](https://arxiv.org/abs/{quoted})", role, conclusion]
+        cells_out += [matrix_cell((row.get("cells") or {}).get(name), version)
+                      for name in ("method", "baseline", "metric", "limitation")]
+        return "| " + " | ".join(cells_out) + " |"
+
+    def render_matrix_rq(entry):
+        status = {"compared": "已比较", "insufficient": "证据不足",
+                  "unavailable": "综合不可用", "single": "仅 1 篇全文",
+                  "no_papers": "无全文条目"}.get(entry.get("status"), entry.get("status"))
+        lines.extend(["### 横向比较", "", f"- 状态 · {status}"])
+        if entry.get("rows"):
+            lines.append("| 论文 | 角色 | 结论 | 方法 | 基线 | 指标 | 局限 |")
+            lines.append("| --- | --- | --- | --- | --- | --- | --- |")
+            for row in entry["rows"]:
+                lines.append(matrix_row(row))
+        else:
+            lines.append("- 本轮无全文核查论文，未生成表格。")
+        synthesis = entry.get("synthesis") or {}
+        titles = {row["version"]: row["title"] for row in entry.get("rows", [])}
+        judgment = synthesis.get("judgment")
+        if judgment:
+            order = " → ".join(markdown(titles.get(version, version))
+                               for version in judgment.get("reading_order", []))
+            lines.append(f"- 阅读判断 · 顺序：{order} · {markdown(judgment['rationale'])}")
+            for link in matrix_fact_links(judgment.get("fact_ids", [])):
+                lines.append(f"  - 依据 · {link}")
+        if entry.get("status") == "compared" and not judgment:
+            lines.append("- 阅读判断 · 未形成可核查的阅读顺序；仅保留通过核查的差异/建议。")
+        for delta in synthesis.get("deltas", []):
+            names = " vs ".join(markdown(titles.get(version, version))
+                                for version in delta.get("paper_ids", []))
+            lines.append(f"- 跨论文差异（{field_label.get(delta['field'], delta['field'])}）· "
+                         f"{names} · {markdown(delta['rationale'])}")
+            for link in matrix_fact_links(delta.get("fact_ids", [])):
+                lines.append(f"  - 证据 · {link}")
+        for advice in synthesis.get("advice", []):
+            lines.append(f"- 阅读建议 · {markdown(advice['text'])} · "
+                         f"适用条件 {markdown('；'.join(advice.get('conditions', [])))} · "
+                         f"未知 {markdown('；'.join(advice.get('unknowns', [])))}")
+            for link in matrix_fact_links(advice.get("fact_ids", [])):
+                lines.append(f"  - 依据 · {link}")
+        for boundary in synthesis.get("boundaries", []):
+            lines.append(f"- 结论边界 · {markdown(boundary['text'])}")
+            for link in matrix_fact_links(boundary.get("fact_ids", [])):
+                lines.append(f"  - 依据 · {link}")
+        if (synthesis.get("status") in {"unavailable", "insufficient"}
+                and not (judgment or synthesis.get("deltas") or synthesis.get("advice"))):
+            lines.append("- 综合状态 · 证据不足或模型综合不可用，仅展示确定性表格与边界。")
+        lines.append("")
+
+    def render_matrix_global(matrix_data):
+        lines.extend(["## 横向比较结论边界", "", "### 运行级边界", ""])
+        for boundary in matrix_data.get("boundaries", []):
+            lines.append(f"- {markdown(boundary['text'])}")
+        band = matrix_data.get("abstract_band") or []
+        if band:
+            lines.extend(["", "### 仅摘要条目（不参与单元格比较）", "",
+                          "| 论文 | 结论 | 方法 | 贡献 |",
+                          "| --- | --- | --- | --- |"])
+            for row in band:
+                version = row.get("version") or ""
+                quoted = quote(version, safe="/")
+                title = markdown(truncate(row.get("title") or version, 60))
+                conclusion = decision_label.get(row.get("decision"), "—")
+                method = abstract_cell((row.get("cells") or {}).get("method"))
+                contribution = abstract_cell((row.get("cells") or {}).get("contribution"))
+                lines.append(f"| [{title}](https://arxiv.org/abs/{quoted}) | {conclusion} | "
+                             f"{method} | {contribution} |")
+        lines.append("")
+
+    termination_label = {"drained": "队列排空", "gap_resolved": "缺口已解",
+                         "coverage_sufficient": "覆盖充分", "budget": "预算/额度",
+                         "capacity": "单轮容量", "low_yield": "边际收益低",
+                         "completed": "完成", "cancelled": "已停止", "error": "错误"}
+    phase_label = {"start": "开跑", "after_screen": "初筛后", "after_deep": "深读后"}
+
+    state_label = {"high": "高", "medium": "中", "low": "低"}
+
+    def render_states(state_rows):
+        lines.extend(["## 研究状态", ""])
+        for row in state_rows:
+            data = row["state"]
+            title = next((question["text"] for question in questions
+                          if question["rq_id"] == row["rq_id"]), row["rq_id"])
+            lines.append(f"### {markdown(row['rq_id'])} · {markdown(truncate(title, 120))}")
+            if data.get("summary"):
+                lines.append(f"- 当前认识 · {markdown(data['summary'])}")
+            else:
+                lines.append("- 当前认识 · 未生成摘要（仅确定性状态）")
+            coverage = data.get("coverage") or {}
+            lines.append(
+                f"- 确信度 · {state_label.get(data.get('confidence'), data.get('confidence', '—'))}"
+                f" · 覆盖 {coverage.get('papers', 0)} 篇 / {coverage.get('facts', 0)} 条依据事实"
+                f" · 推荐 {coverage.get('include', 0)}、待复核 {coverage.get('review', 0)}、"
+                f"未推荐 {coverage.get('skip', 0)}")
+            for question in (data.get("open_questions") or [])[:3]:
+                lines.append(f"- 未解 · {markdown(truncate(question, 160))}")
+            for change in (data.get("changes") or [])[:3]:
+                lines.append(f"- 本轮变化（{markdown(change.get('kind'))}）· "
+                             f"{markdown(truncate(change.get('text'), 160))}")
+        lines.append("")
+
+    def render_corrections(correction_rows):
+        lines.extend(["## 本轮修正", ""])
+        titles = {row["result"]["paper"]["version"]: row["result"]["paper"]["title"]
+                  for row in rows if row["status"] == "verified"}
+        for row in correction_rows[:20]:
+            title = titles.get(row["version"], row["version"])
+            lines.append(f"- {markdown(truncate(title, 60))} · "
+                         f"{markdown(row['kind'])}/{markdown(row['field'])} · "
+                         f"{markdown(truncate(row['before'] or '—', 120))} → "
+                         f"{markdown(truncate(row['after'] or '—', 120))}")
+        lines.append("")
+
+    def render_plans(plan_rows):
+        lines.extend(["## 调查路径", ""])
+        for plan_row in plan_rows:
+            plan = plan_row["plan"]
+            label = phase_label.get(plan_row["phase"], plan_row["phase"])
+            status = {"ok": "已规划", "unavailable": "规划不可用",
+                      "skipped": "跳过"}.get(plan.get("status"), plan.get("status"))
+            line = f"- 规划 · {label} · {status}"
+            if plan.get("stop"):
+                line += f" · 决定 {markdown(plan['stop'])}"
+            if plan.get("rationale"):
+                line += f" · {markdown(truncate(plan['rationale'], 160))}"
+            lines.append(line)
+            for query in plan.get("queries", []):
+                family = f" · {markdown(query['family'])}" if query.get("family") else ""
+                note = " · 〔历史低收益，降权〕" if query.get("downweighted") else ""
+                lines.append(f"  - 扩展查询{family} · "
+                             f"{markdown(truncate(query.get('query', ''), 160))}{note} · "
+                             f"{markdown(truncate(query.get('rationale') or '', 120))}")
+        for row in store.rows("SELECT query,candidates,unique_candidates,screened,deep,"
+                              "positive FROM run_query_yield WHERE run=? "
+                              "ORDER BY positive DESC,candidates DESC", (run,)):
+            lines.append(f"- 查询收益 · {markdown(truncate(row['query'], 120))} · "
+                         f"候选 {row['candidates']} · 独有 {row['unique_candidates']} · "
+                         f"初筛 {row['screened']} · 深读 {row['deep']} · "
+                         f"推荐/复核 {row['positive']}")
+        titles = {row["result"]["paper"]["version"]: row["result"]["paper"]["title"]
+                  for row in rows if row["status"] == "verified"}
+        for plan_row in plan_rows:
+            for entry in (plan_row["plan"].get("ranking") or [])[:5]:
+                version = entry.get("version") or ""
+                quoted = quote(version, safe="/")
+                title = markdown(truncate(titles.get(version, version), 60))
+                parts = entry.get("parts") or {}
+                line = (f"- 深读排序 · [{title}](https://arxiv.org/abs/{quoted}) · "
+                        f"增益 {entry.get('gain')} / 成本 ${entry.get('cost')} · "
+                        f"focus {parts.get('focus', 0)} · probe {parts.get('probe', 0)} · "
+                        f"覆盖 {parts.get('coverage', 0)}")
+                if parts.get("yield_penalty"):
+                    line += " · 低收益查询降权"
+                lines.append(line)
+        terminated = store.rows("SELECT data FROM events WHERE run=? "
+                                "AND stage='run_terminated' ORDER BY id DESC LIMIT 1", (run,))
+        if terminated:
+            data = json.loads(terminated[0]["data"])
+            reason = data.get("reason")
+            line = f"- 本轮终止 · {termination_label.get(reason, reason)}"
+            if data.get("detail"):
+                line += f"（{markdown(data['detail'])}）"
+            lines.append(line)
+        lines.append("")
+
+    def render(row):
         result = row["result"]
         paper = result["paper"]
-        version = quote(paper["version"], safe="/")
-        lines.extend([f"## [{markdown(paper['title'])}](https://arxiv.org/abs/{version})", ""])
+        version = paper["version"]
+        quoted = quote(version, safe="/")
+        title = markdown(paper["title"])
+        rq_ids = [match["id"] for match in result.get("relevance", [])
+                  if match["verdict"] == "supported"]
+        lines.extend([f"### [{title}](https://arxiv.org/abs/{quoted})", "",
+                      f"{version} · {decision_label.get(result.get('decision'), '—')} · "
+                      f"优先级 {result.get('priority') or '—'} · "
+                      f"证据 {result.get('evidence_status') or '—'} · "
+                      f"RQ {', '.join(rq_ids) or '—'}", ""])
         for source in result.get("discovery_sources", []):
-            rq_ids = ", ".join(source["rq_ids"])
-            lines.append(f"- 发现来源 · {source['origin']} · "
-                         f"{markdown(rq_ids)} · {markdown(source['query'])}")
-        if row["status"] != "verified":
-            lines.extend([f"{row['status']} · {markdown(result['reason'])}", ""])
-            continue
-        lines.extend([f"{result['decision']} · {result['priority'] or '—'} · "
-                      f"{result['evidence_status']} · {markdown(result['reason'])}", ""])
+            lines.append(f"- 发现来源 · {markdown(source['origin'])} · "
+                         f"{markdown(', '.join(source['rq_ids']) or '—')} · "
+                         f"{markdown(source['query'])}")
+        reading = result.get("reading")
+        if isinstance(reading, dict) and any(
+                isinstance(field, dict) and field.get("text")
+                for field in card_fields(reading).values()):
+            render_reading(reading, version)
+            lines.append("")
+        lines.extend([f"阅读理由 · {markdown(result.get('reason', ''))}", ""])
+        configured = questions or [{"rq_id": key, **value}
+                                   for key, value in result.get("questions", {}).items()]
+        ordinals = {question["rq_id"]: index
+                    for index, question in enumerate(configured, 1)}
+        matches = {match["id"]: match for match in result.get("relevance", [])}
+        details = {entry["id"]: entry for entry in result.get("rule_details", [])}
+        rule_label = {"satisfied": "满足", "violated": "未满足", "unknown": "证据不足",
+                      "not_triggered": "不适用"}
+        relevance_label = {"supported": "支持", "insufficient": "证据不足",
+                           "contradicted": "相反"}
+        for question in configured:
+            match = matches.get(question["rq_id"])
+            if match and match.get("reason"):
+                lines.append(f"- 关联判断（{question['rq_id']} · "
+                             f"{relevance_label.get(match['verdict'], match['verdict'])}）· "
+                             f"{markdown(match['reason'])}")
+            ordinal = ordinals.get(question["rq_id"])
+            for position, requirement in enumerate(question.get("requirements", []), 1):
+                rule_id = f"R{ordinal}.{position}"
+                detail = details.get(rule_id, {})
+                verdict = detail.get("verdict") or result.get("rules", {}).get(rule_id, "—")
+                line = (f"- 决定性条件（{rule_id} · {rule_label.get(verdict, verdict)}）· "
+                        f"{markdown(requirement)}")
+                if detail.get("reason"):
+                    line += f" · {markdown(detail['reason'])}"
+                lines.append(line)
+        for position, exclusion in enumerate(result.get("exclusions", []), 1):
+            rule_id = f"X{position}"
+            detail = details.get(rule_id, {})
+            verdict = detail.get("verdict") or result.get("rules", {}).get(rule_id, "—")
+            label = {"violated": "命中排除", "not_triggered": "明确未命中",
+                     "unknown": "待确认"}.get(verdict, verdict)
+            line = f"- 排除规则（{rule_id} · {label}）· {markdown(exclusion)}"
+            if detail.get("reason"):
+                line += f" · {markdown(detail['reason'])}"
+            lines.append(line)
+        lines.append("")
         for gap in result.get("unresolved_gaps", []):
-            lines.append(f"- 待核实 · {markdown(gap)}")
-        for fact in result["facts"]:
-            label = "裁决依据 · " if fact.get("decision_basis") else ""
-            lines.append(f"- {label}{markdown(fact['statement'])}")
+            lines.append(f"- 待确认 · {markdown(gap)}")
+        lines.append("")
+        for fact in result.get("facts", []):
+            basis = "裁决依据" if fact.get("decision_basis") else "背景事实"
+            rq_ids = ", ".join(fact.get("rq_ids", [])) or "—"
+            lines.append(f"- 原文事实（{basis} · {markdown(rq_ids)}）· "
+                         f"{markdown(fact['statement'])}")
             for evidence in fact["evidence"]:
                 page = evidence["page_index"]
-                link = f"https://arxiv.org/pdf/{version}#page={page+1}" if page is not None else (
-                    f"https://arxiv.org/abs/{version}")
+                link = (f"https://arxiv.org/pdf/{quoted}#page={page+1}" if page is not None
+                        else f"https://arxiv.org/abs/{quoted}")
                 label = f"PDF 第 {page+1} 页" if page is not None else evidence["field"]
+                quote_text = evidence["quote"]
+                shown = (quote_text if len(quote_text) <= 700
+                         else quote_text[:700].rstrip() + "…")
                 lines.append(f"  - [{label}]({link}) [{evidence['start']}, {evidence['end']}) "
-                             f"`{evidence['source_hash']}` · {markdown(evidence['quote'])}")
-        comparison = result["comparison"]
-        lines.extend(["", f"历史比较 · {comparison['status']}", ""])
-        for delta in comparison["deltas"]:
-            lines.append(f"- {markdown(delta['rationale'])}")
-            for fact_id in delta["baseline_ids"]:
-                fact = history[fact_id]
-                lines.append(f"  - [历史依据](https://arxiv.org/abs/{quote(fact['version'], safe='/')}) "
-                             f"{markdown(fact['statement'])}")
-                for evidence in fact["evidence"]:
-                    page = evidence["page_index"]
-                    source = (f"https://arxiv.org/pdf/{quote(fact['version'], safe='/')}#page={page+1}"
-                              if page is not None else f"https://arxiv.org/abs/{fact['version']}")
-                    lines.append(f"    - [原文]({source}) · {markdown(evidence['quote'])}")
-        referenced = {f["id"]: {**f, "version": paper["version"]} for f in result["facts"]}
-        deltas_by_index = {delta["index"]: delta for delta in comparison["deltas"]}
-        for suggestion in comparison["suggestions"]:
+                             f"`{evidence['source_hash']}` · {markdown(shown)}")
+        lines.append("")
+        comparison = result.get("comparison", {})
+        lines.append(f"跨论文分析 · 历史比较 · "
+                     f"{comparison_label.get(comparison.get('status'), comparison.get('status', '—'))}")
+        if comparison.get("status") != "compared":
+            lines.append(f"- 对照限制 · 本轮冻结快照 {snapshot_size} 条历史事实；"
+                         f"{comparison_label.get(comparison.get('status'), '—')}。")
+        for delta in comparison.get("deltas", []):
+            lines.append(f"- 研究差异 · {markdown(delta['rationale'])}")
+            for side, ids, facts in (("当前论文", delta["current_ids"],
+                                      {f["id"]: {**f, "version": version}
+                                       for f in result.get("facts", [])}),
+                                     ("历史论文", delta["baseline_ids"], history)):
+                for fact_id in ids:
+                    fact = facts.get(fact_id)
+                    if not fact:
+                        continue
+                    lines.append(f"  - {side} · {markdown(fact['statement'])} · "
+                                 f"{page_links(fact, fact['version'])}")
+        suggestions = comparison.get("suggestions", [])
+        deltas_by_index = {delta["index"]: delta for delta in comparison.get("deltas", [])}
+        for suggestion in suggestions:
             baseline = suggestion.get("kind") == "baseline"
             if baseline:
                 rq_id = suggestion["rq_id"]
-                rq = result.get("questions", {}).get(rq_id, {}).get("text", rq_id)
+                rq = next((q["text"] for q in questions if q["rq_id"] == rq_id), rq_id)
                 lines.append(f"- **候选基线 · {markdown(rq)}**")
                 lines.append(f"  - 对照做法 · {markdown(suggestion['text'])}")
                 for index in suggestion["delta_indices"]:
-                    delta = deltas_by_index[index]
+                    delta = deltas_by_index.get(index)
+                    if not delta:
+                        continue
                     lines.append(f"  - 支持此对照的差异 · {markdown(delta['rationale'])}")
-                    for side, ids, facts in (("当前论文", delta["current_ids"], referenced),
-                                             ("历史论文", delta["baseline_ids"], history)):
+                    for side, ids, facts in (
+                        ("当前论文", delta["current_ids"],
+                         {f["id"]: {**f, "version": version} for f in result.get("facts", [])}),
+                        ("历史论文", delta["baseline_ids"], history),
+                    ):
                         for fact_id in ids:
-                            fact = facts[fact_id]
-                            paper_version = quote(fact["version"], safe="/")
-                            pages = dict.fromkeys(e["page_index"] + 1 for e in fact["evidence"]
-                                                  if e["page_index"] is not None)
-                            links = ", ".join(
-                                f"[第 {page} 页](https://arxiv.org/pdf/{paper_version}#page={page})"
-                                for page in pages)
-                            if not links:
-                                links = f"[摘要](https://arxiv.org/abs/{paper_version})"
-                            lines.append(f"    - {side} · {markdown(fact['statement'])} · {links}")
+                            fact = facts.get(fact_id)
+                            if not fact:
+                                continue
+                            lines.append(f"    - {side} · {markdown(fact['statement'])} · "
+                                         f"{page_links(fact, fact['version'])}")
             else:
-                lines.append(f"- 阅读或复现建议 · {markdown(suggestion['text'])}")
+                lines.append(f"- 研究建议 · {markdown(suggestion['text'])}")
                 for fact_id in suggestion["claim_ids"]:
-                    fact = referenced.get(fact_id) or history[fact_id]
-                    lines.append(f"  - [依据](https://arxiv.org/abs/{quote(fact['version'], safe='/')}) · "
-                                 f"{markdown(fact['statement'])}")
+                    fact = history.get(fact_id) or next(
+                        (f for f in result.get("facts", []) if f["id"] == fact_id), None)
+                    if not fact:
+                        continue
+                    version_of = fact.get("version", version)
+                    lines.append(f"  - 依据 · {markdown(fact['statement'])} · "
+                                 f"{page_links(fact, version_of)}")
             for kind, field in ((("控制条件" if baseline else "适用条件"), "conditions"),
                                 (("待验证" if baseline else "未知"), "unknowns")):
-                if suggestion[field]:
+                if suggestion.get(field):
                     lines.append(f"  - {kind} · {markdown('；'.join(suggestion[field]))}")
         lines.append("")
-    lines.extend(["## 来源覆盖", ""])
-    for event in store.rows("SELECT data FROM events WHERE run=? AND stage='discovery' ORDER BY id",
-                            (run,)):
-        s = json.loads(event["data"])
-        lines.append(f"- {s['origin']} · {s['coverage']} · {markdown(s['query'])} · "
-                     f"{s['start']} 至 {s['end']} · {len(s['versions'])} 篇 · {s['reason']}")
-        if s.get("rationale"):
-            lines.append(f"  - 扩展原因 · {markdown(s['rationale'])}")
+
+    if states:
+        render_states(states)
+    if corrections:
+        render_corrections(corrections)
+    grouped = set()
+    matrix_questions = {entry["rq_id"]: entry
+                        for entry in (matrix or {}).get("questions", [])}
+    for question in questions:
+        rq_id = question["rq_id"]
+        entry = matrix_questions.get(rq_id)
+        matches = [row for row in findings if any(
+            match["id"] == rq_id and match["verdict"] == "supported"
+            for match in row["result"].get("relevance", [])) and row["version"] not in grouped]
+        matches.sort(key=lambda row: (row["result"].get("decision") != "include",
+                                      row["result"].get("priority") != "high"))
+        if matches or (entry and entry.get("rows")):
+            lines.extend([f"## {markdown(rq_id)} · {markdown(question['text'])}", ""])
+            if entry:
+                render_matrix_rq(entry)
+            for row in matches:
+                grouped.add(row["version"])
+                render(row)
+    if matrix:
+        render_matrix_global(matrix)
+    if plans:
+        render_plans(plans)
+    if seeds:
+        lines.extend(["## 种子基线", "",
+                      "本轮核查的种子作为历史比较起点，不计入本轮新发现。", ""])
+        for row in seeds:
+            result = row["result"]
+            version = quote(result["paper"]["version"], safe="/")
+            lines.append(f"- [{markdown(result['paper']['title'])}](https://arxiv.org/abs/{version})"
+                         f" · {result['paper']['version']} · "
+                         f"{decision_label.get(result.get('decision'), '—')} · "
+                         f"已核查事实 {len(result.get('facts', []))} 条")
+        lines.append("")
+    remainder = [row for row in findings if row["version"] not in grouped]
+    if remainder:
+        lines.extend(["## 其他已核查条目", "",
+                      "这些条目与已配置 RQ 没有获支持的研究关联，或仅作为排除结论保留。", ""])
+        for row in remainder:
+            render(row)
+
+    lines.extend(["## 附录", "", "### 发现查询与覆盖", ""])
+    if not discovery:
+        lines.append("- 本轮未执行在线发现（固定候选或重试运行）。")
+    for item in discovery:
+        lines.extend([f"- {markdown(item['origin'])} · {item['coverage']} · "
+                      f"{markdown(item['query'])} · {item['start']} 至 {item['end']} · "
+                      f"{len(item['versions'])} 篇 · {markdown(item['reason'])}"])
+        if item.get("rationale"):
+            lines.append(f"  - 扩展原因 · {markdown(item['rationale'])}")
+    if store.rows("SELECT 1 FROM events WHERE run=? AND stage='scope_hint' LIMIT 1", (run,)):
+        lines.append("- 分类范围提示：固定查询在当前分类范围内 0 候选，分类可能排除本领域；"
+                     "可在配置中放宽分类范围（留空=全 arXiv）。")
+    if unique_expanded:
+        lines.extend(["", "### 扩展独有发现", "",
+                      "- " + ", ".join(markdown(v) for v in unique_expanded)])
+    if pending:
+        lines.extend(["", "### 未处理项", ""])
+        for row in pending[:30]:
+            lines.append(f"- {row['version']} · {row['status']} · "
+                         f"{markdown(row['result'].get('reason', ''))}")
+        if len(pending) > 30:
+            lines.append(f"- 其余 {len(pending) - 30} 篇延期或失败条目保留在运行事件与条目记录中。")
+    reviews = store.rows("SELECT version,action,data FROM reviews WHERE topic=? ORDER BY rowid",
+                         (state["topic"],))
+    run_versions = {row["version"] for row in rows}
+    relevant_reviews = [review for review in reviews if review["version"] in run_versions]
+    if relevant_reviews:
+        lines.extend(["", "### 人工复核", ""])
+        labels = {"confirm": "确认", "exclude": "排除", "note": "备注", "restore": "恢复"}
+        for review in relevant_reviews:
+            note = json.loads(review["data"]).get("note")
+            lines.append(f"- {review['version']} · {labels.get(review['action'], review['action'])}"
+                         + (f" · {markdown(note)}" if note else ""))
+    lines.extend(["", "### 预算、耗时与停止", "",
+                  f"- 模型请求 {len(requests)} 次，失败 "
+                  f"{sum(row['status'] != 'ok' for row in requests)} 次，记账 ${cost}。",
+                  f"- 运行 {durations['started']} 至 {durations['ended'] or '—'}，状态 "
+                  f"{status_label.get(state['status'], state['status'])}。"])
+    for stage in ("cancel_requested", "stopped", "run_limited", "run_error",
+                  "startup_reconcile"):
+        events = store.rows("SELECT data FROM events WHERE run=? AND stage=? ORDER BY id",
+                            (run, stage))
+        for event in events:
+            lines.append(f"- {stage} · {markdown(json.dumps(json.loads(event['data']),
+                                                            ensure_ascii=False))}")
+    lines.extend(["", "历史比较只使用本轮启动时冻结的快照；本轮新提交的事实只进入下轮快照。",
+                  "技术故障、延期和取消不代表研究结论。"])
     return "\n".join(lines)

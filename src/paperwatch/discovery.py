@@ -84,12 +84,19 @@ def groups(query):
 def query_text(query, categories):
     words = " AND ".join("(" + " OR ".join(f'all:"{term}"' for term in group) + ")"
                          for group in groups(query))
+    if not categories:
+        return words
     scope = " OR ".join(f"cat:{category}" for category in categories)
     return f"{words} AND ({scope})"
 
 
 def query_key(query):
     return frozenset(frozenset(term.casefold() for term in group) for group in groups(query))
+
+
+def query_rqs(query, topic):
+    # Legacy flat queries predate RQ links; attribute them to all configured RQs.
+    return list(query.rq_ids) if isinstance(query, Query) else [q.rq_id for q in topic.questions]
 
 
 async def scan(gateway, revision, terms, end, expanded=False, rationale=None):
@@ -128,7 +135,9 @@ async def scan(gateway, revision, terms, end, expanded=False, rationale=None):
                           else "Invalid source time")
             break
         for paper, updated in zip(papers, times):
-            if start <= updated <= end and set(paper.categories).intersection(topic.categories):
+            if (start <= updated <= end
+                    and (not topic.categories
+                         or set(paper.categories).intersection(topic.categories))):
                 candidates[paper.version] = paper
         if len(papers) < 50 or (times and times[-1] < start):
             complete, reason = True, "observed_window_complete"
@@ -137,7 +146,7 @@ async def scan(gateway, revision, terms, end, expanded=False, rationale=None):
     # Review and commit the watermark only after the corresponding business run finishes.
     checkpoint = None if expanded else (revision, query, end.isoformat() if complete else
                   rows[0]["through"] if rows else None, None if complete else start.isoformat())
-    rq_ids = terms.rq_ids if isinstance(terms, Query) else []
+    rq_ids = query_rqs(terms, topic)
     gateway.event("discovery", origin="expanded" if expanded else "base", query=query,
                   rq_ids=rq_ids,
                   rationale=rationale, coverage="complete" if complete else "partial",
@@ -146,22 +155,59 @@ async def scan(gateway, revision, terms, end, expanded=False, rationale=None):
     return candidates, checkpoint
 
 
-async def discover(gateway, revision, end):
+def _record(sources, results, query, origin, topic):
+    source = {"origin": origin, "query": query_text(query, topic.categories),
+              "rq_ids": query_rqs(query, topic)}
+    for version in results:
+        sources.setdefault(version, []).append(source)
+
+
+async def run_queries(gateway, revision, end, queries, sources, seen=None):
+    """Execute supplemental queries without committing watermarks.
+
+    `seen` is the shared dedupe set across waves; when omitted it starts from
+    the configured queries.
+    """
+    topic = gateway.topic
+    if seen is None:
+        seen = {query_key(query) for query in topic.queries}
+    rq_ids = {question.rq_id for question in topic.questions}
+    additions, accepted = {}, []
+    for candidate in queries:
+        key = query_key(candidate)
+        if (key in seen or len(set(candidate.rq_ids)) != len(candidate.rq_ids)
+                or not set(candidate.rq_ids) <= rq_ids):
+            gateway.event("extension_denied")
+            continue
+        seen.add(key)
+        results, _ = await scan(gateway, revision, candidate, end, True,
+                                getattr(candidate, "rationale", None))
+        accepted.append(candidate)
+        _record(sources, results, candidate, "expanded", topic)
+        additions.update(results)
+    return additions, accepted
+
+
+async def discover(gateway, revision, end, planner=None):
     base, additions, checkpoints, sources = {}, {}, [], {}
     topic = gateway.topic
-
-    def record(results, query, origin):
-        source = {"origin": origin, "query": query_text(query, topic.categories),
-                  "rq_ids": query.rq_ids if isinstance(query, Query) else []}
-        for version in results:
-            sources.setdefault(version, []).append(source)
 
     for query in topic.queries:
         results, checkpoint = await scan(gateway, revision, query, end)
         base.update(results)
         checkpoints.append(checkpoint)
-        record(results, query, "base")
-    if (topic.expansion and gateway.requests + 6 < topic.max_requests
+        _record(sources, results, query, "base", topic)
+    if not base and topic.categories:
+        gateway.event("scope_hint", categories=topic.categories,
+                      reason="base queries returned no candidates within the configured categories")
+    seen = {query_key(query) for query in topic.queries}
+    if planner is not None:
+        # The planner decides supplemental queries after seeing base coverage.
+        proposed = await planner(base, sources, seen)
+        results, _ = await run_queries(gateway, revision, end, proposed, sources, seen)
+        additions = {version: paper for version, paper in results.items()
+                     if version not in base}
+    elif (topic.expansion and gateway.requests + 6 < topic.max_requests
             and gateway.remaining() >= 70 and gateway.can_reserve(7)):
         try:
             proposal = await gateway.ask("expand", "Propose up to two supplemental arXiv queries "
@@ -183,19 +229,10 @@ async def discover(gateway, revision, end):
                  "candidates": [{"title": p.title[:300], "abstract": p.abstract[:600]}
                                 for p in list(base.values())[:5]]},
                 Expansion, reserve_followup=6)
-            seen = {query_key(query) for query in topic.queries}
-            rq_ids = {q.rq_id for q in topic.questions}
-            for candidate in proposal.queries:
-                key = query_key(candidate)
-                if (key in seen or len(set(candidate.rq_ids)) != len(candidate.rq_ids)
-                        or not set(candidate.rq_ids) <= rq_ids):
-                    gateway.event("extension_denied")
-                    continue
-                seen.add(key)
-                results, _ = await scan(gateway, revision, candidate, end, True,
-                                        candidate.rationale)
-                record(results, candidate, "expanded")
-                additions.update({v: p for v, p in results.items() if v not in base})
+            results, _ = await run_queries(gateway, revision, end, proposal.queries,
+                                           sources, seen)
+            additions = {version: paper for version, paper in results.items()
+                         if version not in base}
         except Auth:
             raise
         except ToolError:

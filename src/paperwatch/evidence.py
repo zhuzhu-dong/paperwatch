@@ -48,8 +48,92 @@ def search(pages, query, limit=5, version=""):
             SELECT page,offset,length(text) FROM chunks WHERE chunks MATCH ?
             ORDER BY bm25(chunks),rowid LIMIT ?
         """, (expression, limit)).fetchall()
-    return [locate(pages[i], "pdf", i, start, start + length, version)
-            for i, start, length in matches]
+    results = []
+    for i, start, length in matches:
+        page = pages[i]
+        chunk = page[start:start + length]
+        begin, end = snippet(chunk, tokens)
+        begin, end = start + begin, start + end
+        # Chunk boundaries can fall inside a word. Expand evidence outward so
+        # the quoted text is a complete word span of the normalized page.
+        if 0 < begin < len(page) and not page[begin - 1].isspace() and not page[begin].isspace():
+            space = page.rfind(" ", 0, begin)
+            if space >= 0:
+                begin = space + 1
+        if 0 < end < len(page) and not page[end - 1].isspace() and not page[end].isspace():
+            space = page.find(" ", end)
+            if 0 <= space - end <= 80:
+                end = space
+        results.append(locate(page, "pdf", i, begin, end, version))
+    return results
+
+
+CARD_SECTIONS = (
+    "method approach algorithm architecture pipeline",
+    "baseline compare comparison prior work state of the art",
+    "dataset benchmark experimental setup",
+    "metric evaluation accuracy results",
+    "limitation limitations future work drawback",
+)
+CARD_HIT_LIMIT = 8
+
+
+def sections(pages, version="", per_query=2):
+    """Deterministic local retrieval of method/baseline/metric/limitation passages.
+
+    Runs on the already-fetched pages, so it adds no HTTP or model request. Hits
+    from different section queries can overlap; keep the first passage and drop
+    later overlapping intervals on the same page.
+    """
+    found = []
+    for query in CARD_SECTIONS:
+        for hit in search(pages, query, limit=per_query, version=version):
+            if any(hit.id == existing.id
+                   or (hit.page_index == existing.page_index
+                       and hit.start < existing.end and existing.start < hit.end)
+                   for existing in found):
+                continue
+            found.append(hit)
+            if len(found) >= CARD_HIT_LIMIT:
+                return found
+    return found
+
+
+def snippet(chunk, tokens):
+    """Return a sentence-snapped window around the first query term.
+
+    Retrieval still uses page chunks, but evidence quotes stay readable and
+    precise. Offsets remain relative to the normalized page text.
+    """
+    found = []
+    for token in tokens:
+        match = re.search(re.escape(token), chunk, re.IGNORECASE)
+        if match:
+            found.append(match.start())
+    if not found:
+        return 0, min(len(chunk), 900)
+    first = min(found)
+    begin = max(0, first - 300)
+    end = min(len(chunk), first + 600)
+    left = chunk.rfind(". ", 0, begin)
+    if left >= 0 and begin - left <= 200:
+        begin = left + 2
+    else:
+        # Never start in the middle of a word: step back to the previous space.
+        space = chunk.rfind(" ", 0, begin)
+        if space >= 0:
+            begin = space + 1
+    right = chunk.find(". ", end)
+    if right >= 0 and right - end <= 200:
+        end = right + 1
+    else:
+        space = chunk.find(" ", end)
+        if space >= 0 and space - end <= 80:
+            end = space
+    if end - begin < 200:
+        begin = max(0, first - 150)
+        end = min(len(chunk), first + 350)
+    return begin, end
 
 
 async def fetch_pages(gateway, paper):

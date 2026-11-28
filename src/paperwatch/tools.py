@@ -29,6 +29,10 @@ class Malformed(ToolError):
     pass
 
 
+class Transient(ToolError):
+    pass
+
+
 @dataclass(frozen=True)
 class Model:
     url: str
@@ -112,7 +116,7 @@ async def public_get(url, limit, mime, timeout, before_request=None):
 
 
 class Gateway:
-    def __init__(self, store, run, topic, model=None):
+    def __init__(self, store, run, topic, model=None, cycle=None):
         self.store = store
         self.run = run
         self.topic = topic
@@ -123,12 +127,23 @@ class Gateway:
         self.next_source = 0
         self.cost = Decimal(0)
         self.use_fixture = False
+        self.cycle = cycle
+        # Topic.model_construct (drafts) may omit the field entirely.
+        self.cycle_budget = getattr(topic, "cycle_cost", None)
+        self.limit_reason = None
+        # Requests kept for end-of-run stages (after_deep planning + state, incl. one retry).
+        self.final_reserve = 0
 
     def remaining(self):
         return self.deadline - time.monotonic()
 
+    def request_room(self):
+        """Requests available to regular work, excluding end-of-run reserve."""
+        return max(0, self.topic.max_requests - self.requests - self.final_reserve)
+
     def guard(self):
         if self.remaining() <= 0:
+            self.limit_reason = "deadline"
             raise Limit("Deadline reached")
         rows = self.store.rows("SELECT cancel FROM runs WHERE id=?", (self.run,))
         if rows and rows[0]["cancel"]:
@@ -140,6 +155,7 @@ class Gateway:
     async def source(self, url, limit, mime, stage):
         self.guard()
         if self.http_count >= self.topic.max_http:
+            self.limit_reason = "http"
             raise Limit("Source request limit reached")
         async def before_request():
             delay = self.next_source - time.monotonic()
@@ -147,6 +163,7 @@ class Gateway:
                 await asyncio.sleep(min(delay, self.remaining()))
             self.guard()
             if self.http_count >= self.topic.max_http:
+                self.limit_reason = "http"
                 raise Limit("Source request limit reached")
             self.http_count += 1
             self.next_source = time.monotonic() + 3
@@ -166,21 +183,42 @@ class Gateway:
             self.event(stage, status=status, request=self.http_count)
 
     def can_reserve(self, requests):
-        return (self.model is None or self.cost + requests * self.model.price(12_000, 2_000)
-                <= self.topic.max_cost)
+        if self.model is None:
+            return True
+        unit = self.model.price(12_000, 2_000)
+        if self.cost + requests * unit > self.topic.max_cost:
+            return False
+        if self.cycle and self.cycle_budget is not None:
+            # Spend is derived from the request ledger, which already contains
+            # this run's settled and reserved rows; do not add self.cost on top.
+            if self.store.cycle_spend(self.cycle) + requests * unit > self.cycle_budget:
+                return False
+        return True
+
+    def can_retry(self, reserve_followup):
+        return (self.requests + 1 + reserve_followup <= self.topic.max_requests
+                and self.can_reserve(1 + reserve_followup) and self.remaining() >= 5)
 
     async def ask(self, stage, instruction, data, schema, reserve_followup=0):
-        try:
-            return await self._ask(stage, instruction, data, schema, reserve_followup)
-        except Malformed:
-            if (self.requests + 1 + reserve_followup > self.topic.max_requests
-                    or not self.can_reserve(1 + reserve_followup) or self.remaining() < 5):
-                raise
-            self.event("schema_retry", stage_name=stage)
-            return await self._ask(stage, instruction + " The previous response did not "
-                                  "match the JSON schema. Check required keys, maximum "
-                                  "array lengths, string length limits and enum values. "
-                                  "Prefer fewer, shorter items.", data, schema, reserve_followup)
+        retried = False
+        while True:
+            try:
+                return await self._ask(stage, instruction, data, schema, reserve_followup)
+            except Malformed:
+                if retried or not self.can_retry(reserve_followup):
+                    raise
+                retried = True
+                self.event("schema_retry", stage_name=stage)
+                instruction += (" The previous response did not "
+                                "match the JSON schema. Check required keys, maximum "
+                                "array lengths, string length limits and enum values. "
+                                "Remove fields that the schema does not define, but keep "
+                                "every required item; shorten text instead of dropping items.")
+            except Transient:
+                if retried or not self.can_retry(reserve_followup):
+                    raise
+                retried = True
+                self.event("transport_retry", stage_name=stage)
 
     async def _ask(self, stage, instruction, data, schema, reserve_followup):
         self.guard()
@@ -199,9 +237,22 @@ class Gateway:
         input_bound = len((context + system).encode("utf-8")) + 256
         output_bound = 2000
         reserve = self.model.price(input_bound, output_bound)
-        if (input_bound > 64_000 or self.requests >= self.topic.max_requests
-                or reserve + self.cost + reserve_followup * self.model.price(12_000, 2_000)
-                > self.topic.max_cost):
+        followup = reserve_followup * self.model.price(12_000, 2_000)
+        over_input = input_bound > 64_000
+        over_requests = self.requests >= self.topic.max_requests
+        over_cost = reserve + self.cost + followup > self.topic.max_cost
+        over_cycle = bool(self.cycle and self.cycle_budget is not None
+                          and self.store.cycle_spend(self.cycle) + reserve + followup
+                          > self.cycle_budget)
+        if over_input or over_requests or over_cost or over_cycle:
+            if over_input:
+                self.limit_reason = "input"
+            elif over_requests:
+                self.limit_reason = "requests"
+            elif over_cycle:
+                self.limit_reason = "cycle"
+            else:
+                self.limit_reason = "cost"
             raise Limit("Model input, request or cost limit reached")
         request = new_id()
         self.store.execute("INSERT INTO requests VALUES (?,?,?,?,?,?,?)",
@@ -224,6 +275,8 @@ class Gateway:
                         **options})
                 if response.status_code in (401, 403):
                     raise Auth("Model authorization failed")
+                if response.status_code == 429 or response.status_code >= 500:
+                    raise Transient("Model endpoint temporarily unavailable")
                 response.raise_for_status()
                 body = response.json()
                 reported = body.get("usage") or {}
@@ -233,13 +286,16 @@ class Gateway:
                     charge = self.model.price(*counts)
                     if charge > reserve:
                         self.deadline = 0
+                        self.limit_reason = "usage"
                         raise Limit("Provider usage exceeded reservation")
                 try:
                     result = schema.model_validate_json(body["choices"][0]["message"]["content"])
                 except ValidationError as exc:
                     status = "malformed"
                     self.event("schema_rejected", stage_name=stage,
-                               types=sorted({error["type"] for error in exc.errors()}))
+                               types=sorted({error["type"] for error in exc.errors()}),
+                               fields=sorted({".".join(str(part) for part in error["loc"])
+                                              for error in exc.errors()}))
                     raise Malformed("Model response did not match the schema") from None
                 except (KeyError, IndexError, TypeError):
                     status = "malformed"
@@ -249,8 +305,11 @@ class Gateway:
         except asyncio.CancelledError:
             status = "remote_status_unknown"
             raise
-        except (httpx.HTTPError, TimeoutError, ValidationError, ValueError, KeyError, IndexError,
-                AttributeError, TypeError):
+        except (httpx.TransportError, TimeoutError):
+            raise Transient("Model transport failed") from None
+        except httpx.HTTPError:
+            raise ToolError("Model endpoint returned an error") from None
+        except (ValidationError, ValueError, KeyError, IndexError, AttributeError, TypeError):
             raise ToolError("Model transport or response validation failed") from None
         finally:
             self.cost += charge

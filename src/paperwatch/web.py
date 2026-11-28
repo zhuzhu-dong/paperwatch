@@ -2,6 +2,7 @@ import asyncio
 import json
 import os
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import Literal
@@ -10,13 +11,15 @@ from urllib.parse import urlsplit
 import uvicorn
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
 from pydantic import Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from .application import Application, Busy, brief
-from .domain import Schema, Short, Topic, Version
-from .storage import Store, dump, new_id
+from .application import estimate as queue_estimate
+from .domain import Schema, Short, Text, Topic, Version
+from .storage import Store, current_questions, dump, new_id, paper_key, question_key
 from .tools import ToolError
 
 
@@ -35,6 +38,7 @@ class Retry(Schema):
 
 class Draft(Schema):
     intent: Short
+    background: Text = ""
     budget: Decimal = Field(strict=False, gt=0, le=2, allow_inf_nan=False)
 
 
@@ -45,6 +49,89 @@ class Review(Schema):
     note: Short | None = None
 
 
+# Map the last internal event stage to a domain phase a user can read. The raw
+# stage is still returned as `phase`; this dict only feeds `phase_label`.
+PHASES = {
+    "run_started": "启动",
+    "snapshot": "冻结历史快照",
+    "topic_draft": "草案生成",
+    "startup_reconcile": "重启对账",
+    "discovery": "论文发现",
+    "discovery_totals": "论文发现",
+    "expand": "查询扩展",
+    "arxiv": "论文发现",
+    "arxiv_base": "论文发现",
+    "arxiv_expanded": "论文发现",
+    "exact_coverage": "论文发现",
+    "screen_candidate": "初筛",
+    "triage": "初筛",
+    "get_fulltext": "全文调查与核查",
+    "parse_pdf": "全文调查与核查",
+    "search_fulltext": "全文调查与核查",
+    "card_retrieval": "全文调查与核查",
+    "analyze": "全文调查与核查",
+    "verify": "全文调查与核查",
+    "repair": "全文调查与核查",
+    "reading_card": "阅读卡片",
+    "matrix": "横向比较",
+    "verify_matrix": "横向比较核查",
+    "matrix_status": "横向比较结果",
+    "matrix_unavailable": "横向比较",
+    "matrix_dropped": "横向比较",
+    "matrix_verdict_alignment": "横向比较",
+    "matrix_simplify_retry": "横向比较",
+    "compare": "历史比较",
+    "verify_comparison": "历史比较",
+    "comparison_status": "历史比较",
+    "backlog": "候选队列",
+    "run_terminated": "本轮终止",
+    "cycle": "调查周期",
+    "plan": "调查规划",
+    "plan_unavailable": "规划不可用",
+    "plan_query_rejected": "规划查询拒绝",
+    "plan_query_downweighted": "规划查询降权",
+    "deep_ranking": "深读排序",
+    "deep_read": "深读调查",
+    "plan_probe": "缺口核查",
+    "gap_status": "缺口状态",
+    "query_yield": "查询收益",
+    "wave": "调查波次",
+    "state": "研究状态",
+    "state_unavailable": "状态摘要不可用",
+    "state_rejected": "状态校验丢弃",
+    "correction": "认识修正",
+    "corrections_dropped": "修正记录失败",
+    "task": "跨轮任务",
+    "tasks_dropped": "任务更新失败",
+    "checkpoint_hit": "检查点命中",
+    "supersede_rejected": "旧事实声明丢弃",
+    "plan_task_rejected": "规划任务丢弃",
+    "cancel_requested": "已请求停止",
+    "stopped": "已停止",
+    "run_limited": "额度限制",
+    "run_error": "运行错误",
+}
+
+
+def due_topics(store, now):
+    """Return topics whose persisted schedule is due, creating missing schedules."""
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=UTC)
+    due = []
+    for row in store.rows("SELECT topic FROM revisions GROUP BY topic"):
+        topic_id = row["topic"]
+        try:
+            revision, topic = store.topic(topic_id)
+        except KeyError:
+            continue
+        if topic.interval_minutes is None:
+            continue
+        due_at = store.schedule_due(topic_id, revision, topic.interval_minutes, now)
+        if due_at <= now:
+            due.append((topic_id, revision, topic.interval_minutes))
+    return due
+
+
 def create_app(path=None):
     @asynccontextmanager
     async def lifespan(app):
@@ -52,23 +139,14 @@ def create_app(path=None):
         app.state.service = Application(store)
 
         async def schedule():
-            next_run = {}
-            loop = asyncio.get_running_loop()
             while True:
-                rows = store.rows("SELECT topic FROM revisions GROUP BY topic")
-                for row in rows:
-                    topic_id = row["topic"]
-                    rev, topic = store.topic(topic_id)
-                    if topic.interval_minutes is None:
+                now = datetime.now(UTC)
+                for topic_id, revision, interval in due_topics(store, now):
+                    store.advance_schedule(topic_id, revision, interval, now)
+                    try:
+                        app.state.service.start(topic_id, "live")
+                    except (Busy, ToolError):
                         continue
-                    now = loop.time()
-                    due = next_run.setdefault(rev, now + topic.interval_minutes * 60)
-                    if due <= now:
-                        next_run[rev] = now + topic.interval_minutes * 60
-                        try:
-                            app.state.service.start(topic_id, "live")
-                        except (Busy, ToolError):
-                            continue
                 await asyncio.sleep(5)
 
         scheduler = asyncio.create_task(schedule())
@@ -105,6 +183,15 @@ def create_app(path=None):
     async def busy(_request, exc):
         return JSONResponse({"detail": str(exc)}, status_code=409)
 
+    @app.exception_handler(RequestValidationError)
+    async def invalid(_request, exc):
+        parts = []
+        for error in exc.errors():
+            field = ".".join(str(part) for part in error["loc"]
+                             if part not in ("body", "query", "path"))
+            parts.append(f"{field or '请求'}: {error.get('msg', '无效输入')}")
+        return JSONResponse({"detail": "配置校验失败：" + "；".join(parts)}, status_code=422)
+
     def service():
         return app.state.service
 
@@ -115,12 +202,12 @@ def create_app(path=None):
         try:
             return store().topic(topic_id)
         except KeyError:
-            raise HTTPException(404, "Topic not found") from None
+            raise HTTPException(404, "课题不存在") from None
 
     def get_run(run_id):
         runs = store().rows("SELECT * FROM runs WHERE id=?", (run_id,))
         if not runs:
-            raise HTTPException(404, "Run not found")
+            raise HTTPException(404, "运行不存在")
         return runs[0]
 
     @app.get("/", response_class=HTMLResponse)
@@ -129,14 +216,20 @@ def create_app(path=None):
 
     @app.get("/api/topics")
     def topics():
-        return [{"topic_id": row["topic"], "revision_id": rev,
-                 "config": topic.model_dump(mode="json")}
-                for row in store().rows("SELECT topic FROM revisions GROUP BY topic")
-                for rev, topic in [get_topic(row["topic"])]]
+        result = []
+        for row in store().rows("SELECT topic FROM revisions GROUP BY topic"):
+            revision, topic = get_topic(row["topic"])
+            schedule = store().rows("SELECT next_due FROM schedule WHERE topic=?",
+                                    (row["topic"],))
+            result.append({"topic_id": row["topic"], "revision_id": revision,
+                           "config": topic.model_dump(mode="json"),
+                           "next_due": schedule[0]["next_due"] if schedule else None})
+        return result
 
     @app.post("/api/topics/draft")
     async def draft(input: Draft):
-        return await service().draft(input.intent, input.budget)
+        result, meta = await service().draft(input.intent, input.budget, input.background)
+        return {"draft": result.model_dump(mode="json"), **meta}
 
     @app.post("/api/topics", status_code=201)
     def create(input: Topic):
@@ -144,15 +237,22 @@ def create_app(path=None):
 
     @app.put("/api/topics/{topic_id}")
     def revise(topic_id: str, input: Revision):
-        get_topic(topic_id)
+        _, previous = get_topic(topic_id)
         try:
-            return store().save_topic(input.patch, topic_id, input.expected_revision)
+            saved = store().save_topic(input.patch, topic_id, input.expected_revision)
         except ValueError:
-            raise HTTPException(409, "Revision changed") from None
+            raise HTTPException(409, "配置已变更，请刷新后重试") from None
+        if previous.questions != input.patch.questions:
+            saved = {**saved, "warning": "研究问题已变更，旧结论将不再计入文献库与历史比较；"
+                                         "如需保留请勿修改 RQ。"}
+        return saved
 
     @app.post("/api/topics/{topic_id}/runs", status_code=202)
     async def trigger(topic_id: str, input: Trigger):
-        get_topic(topic_id)
+        _, topic = get_topic(topic_id)
+        if input.mode == "fixture" and not topic.fixture_versions:
+            raise HTTPException(422, "固定候选运行需要先配置 fixture_versions（评估模式）；"
+                                     "请改用实时运行或补充候选版本")
         return {"run_id": service().start(topic_id, input.mode)}
 
     @app.post("/api/topics/{topic_id}/retry", status_code=202)
@@ -161,7 +261,7 @@ def create_app(path=None):
         known = store().rows("SELECT 1 FROM items i JOIN runs r ON r.id=i.run "
                              "WHERE r.topic=? AND i.version=?", (topic_id, input.version_id))
         if not known:
-            raise HTTPException(404, "Paper has no run record for this topic")
+            raise HTTPException(404, "该课题下没有这篇论文的运行记录")
         return {"run_id": service().start(topic_id, "retry", input.version_id)}
 
     @app.get("/api/topics/{topic_id}/runs")
@@ -170,17 +270,79 @@ def create_app(path=None):
         return store().rows("SELECT id,status,mode,started,ended FROM runs "
                             "WHERE topic=? ORDER BY rowid DESC LIMIT 50", (topic_id,))
 
+    @app.get("/api/topics/{topic_id}/history")
+    def history(topic_id: str, limit: int = 50, offset: int = 0):
+        get_topic(topic_id)
+        limit = max(1, min(limit, 200))
+        offset = max(offset, 0)
+        rows = store().rows("SELECT id,revision,mode,status,started,ended FROM runs "
+                            "WHERE topic=? ORDER BY rowid DESC", (topic_id,))
+        configs = {}
+        items = []
+        for row in rows[offset:offset + limit]:
+            requests = store().rows("SELECT cost FROM requests WHERE run=?", (row["id"],))
+            cost = sum((Decimal(r["cost"]) for r in requests), Decimal(0))
+            counts = {c["status"]: c["count"] for c in store().rows(
+                "SELECT status,COUNT(*) AS count FROM items WHERE run=? GROUP BY status",
+                (row["id"],))}
+            revision = row["revision"]
+            if revision not in configs:
+                config = store().rows("SELECT config FROM revisions WHERE id=?", (revision,))
+                configs[revision] = (json.loads(config[0]["config"]).get("name")
+                                     if config else None)
+            items.append({"id": row["id"], "revision": revision,
+                          "revision_name": configs[revision], "mode": row["mode"],
+                          "status": row["status"], "started": row["started"],
+                          "ended": row["ended"], "requests": len(requests),
+                          "cost": str(cost), "counts": counts})
+        return {"items": items, "total": len(rows)}
+
+    @app.post("/api/runs/{run_id}/continue", status_code=202)
+    async def continue_run(run_id: str):
+        row = get_run(run_id)
+        if not row["topic"] or not row["revision"]:
+            raise HTTPException(400, "无法继续该运行（缺少课题或配置）")
+        return {"run_id": service().start(row["topic"], "live", revision=row["revision"])}
+
+    @app.delete("/api/runs/{run_id}", status_code=204)
+    def delete_run(run_id: str):
+        row = get_run(run_id)
+        if row["status"] == "running":
+            raise HTTPException(409, "运行进行中，请先停止再删除")
+        try:
+            store().delete_run(run_id)
+        except ValueError:
+            raise HTTPException(409, "运行属于进行中的调查周期，请先结束周期再删除") from None
+
+    @app.delete("/api/topics/{topic_id}", status_code=204)
+    def delete_topic(topic_id: str):
+        get_topic(topic_id)
+        if store().rows("SELECT 1 FROM runs WHERE topic=? AND status='running'", (topic_id,)):
+            raise HTTPException(409, "该课题有运行进行中，请先停止")
+        store().delete_topic(topic_id)
+
     @app.get("/api/runs/{run_id}")
     def status(run_id: str):
         row = get_run(run_id)
         row.pop("snapshot")
         row["counts"] = store().rows("SELECT status,COUNT(*) AS count FROM items "
                                     "WHERE run=? GROUP BY status", (run_id,))
-        requests = store().rows("SELECT cost FROM requests WHERE run=?", (run_id,))
+        requests = store().rows("SELECT cost,status FROM requests WHERE run=?", (run_id,))
         row["cost"] = str(sum((Decimal(r["cost"]) for r in requests), Decimal(0)))
+        row["requests"] = len(requests)
+        row["request_errors"] = sum(r["status"] != "ok" for r in requests)
+        row["coverage"] = []
+        for event in store().rows("SELECT data FROM events WHERE run=? AND stage='discovery' "
+                                  "ORDER BY id", (run_id,)):
+            data = json.loads(event["data"])
+            row["coverage"].append({key: data.get(key) for key in (
+                "origin", "query", "coverage", "start", "end", "reason", "rationale")}
+                | {"candidates": len(data.get("versions", []))})
         phase = store().rows("SELECT stage FROM events WHERE run=? ORDER BY id DESC LIMIT 1",
                              (run_id,))
-        row["phase"] = phase[0]["stage"] if phase else None
+        stage = phase[0]["stage"] if phase else None
+        row["phase"] = stage
+        row["phase_label"] = PHASES.get(stage, stage) if stage else None
         return row
 
     @app.post("/api/runs/{run_id}/cancel")
@@ -202,55 +364,248 @@ def create_app(path=None):
 
     @app.get("/api/runs/{run_id}/brief", response_class=PlainTextResponse)
     def report(run_id: str):
-        if get_run(run_id)["status"] in {"running", "cancelled", "interrupted"}:
-            raise HTTPException(409, "Brief unavailable")
+        if get_run(run_id)["status"] == "running":
+            raise HTTPException(409, "简报在运行结束后可用")
         return brief(store(), run_id)
 
-    @app.get("/api/evidence/{evidence_id}")
-    def evidence(evidence_id: str):
-        for row in store().rows("SELECT version,result FROM items WHERE status='verified'"):
+    @app.get("/api/runs/{run_id}/matrix")
+    def matrix_view(run_id: str):
+        get_run(run_id)
+        return {"matrix": store().matrix(run_id)}
+
+    @app.get("/api/runs/{run_id}/plan")
+    def plan_view(run_id: str):
+        get_run(run_id)
+        return {"plans": store().plans(run_id)}
+
+    @app.get("/api/runs/{run_id}/corrections")
+    def corrections_view(run_id: str):
+        get_run(run_id)
+        return {"corrections": store().corrections(run_id)}
+
+    @app.get("/api/topics/{topic_id}/state")
+    def state_view(topic_id: str):
+        _, topic = get_topic(topic_id)
+        survey = question_key(current_questions(topic))
+        return {"state": store().latest_state(topic_id, survey),
+                "open_questions": store().open_questions(topic_id, survey, limit=50)}
+
+    @app.get("/api/topics/{topic_id}/tasks")
+    def tasks_view(topic_id: str, state: str | None = None):
+        _, topic = get_topic(topic_id)
+        survey = question_key(current_questions(topic))
+        return {"tasks": store().tasks(topic_id, survey, state=state, limit=200)}
+
+    @app.get("/api/topics/{topic_id}/evidence/{evidence_id}")
+    def evidence(topic_id: str, evidence_id: str):
+        get_topic(topic_id)
+        for row in store().rows(
+                "SELECT i.version,i.result FROM items i JOIN runs r ON r.id=i.run "
+                "WHERE r.topic=? AND i.status='verified'", (topic_id,)):
             for fact in json.loads(row["result"])["facts"]:
-                for value in fact["evidence"]:
+                for value in fact.get("evidence", []):
                     if value["id"] == evidence_id:
                         page = value["page_index"]
                         url = (f"https://arxiv.org/pdf/{row['version']}#page={page+1}" if page is not None
                                else f"https://arxiv.org/abs/{row['version']}")
                         return {**value, "source_url": url}
-        raise HTTPException(404, "Evidence not found")
+        raise HTTPException(404, "未找到证据")
 
     @app.get("/api/topics/{topic_id}/library")
-    def library(topic_id: str, rq_id: str | None = None, offset: int = 0, limit: int = 20):
-        revision, _ = get_topic(topic_id)
-        data = []
-        seen = set()
-        for row in store().rows("SELECT i.version,i.result FROM items i JOIN runs r ON r.id=i.run "
-                                "WHERE r.revision=? AND i.status='verified' ORDER BY i.rowid DESC",
-                                (revision,)):
-            if row["version"] not in seen:
-                seen.add(row["version"])
-                result = json.loads(row["result"])
-                if not rq_id or any(r["id"] == rq_id and r["verdict"] == "supported"
-                                    for r in result["relevance"]):
-                    data.append(result)
-        reviews = store().rows("SELECT data FROM reviews WHERE topic=? ORDER BY rowid DESC", (topic_id,))
+    def library(topic_id: str, rq_id: str | None = None,
+                decision: Literal["include", "review", "skip"] | None = None,
+                priority: Literal["high", "normal"] | None = None,
+                include_excluded: bool = False,
+                q: str | None = None,
+                sort: Literal["priority", "decision", "version"] | None = None,
+                offset: int = 0, limit: int = 20):
+        _, topic = get_topic(topic_id)
+        questions = current_questions(topic)
+        reviews = store().rows("SELECT version,action,data FROM reviews WHERE topic=? ORDER BY rowid",
+                               (topic_id,))
+        latest_review = {}
+        blocking = {}
+        for review in reviews:
+            if review["action"] in {"exclude", "restore", "confirm", "note"}:
+                latest_review[paper_key(review["version"])] = review
+            if review["action"] in {"exclude", "restore"}:
+                blocking[paper_key(review["version"])] = review["action"]
+        snapshots = {}
+
+        def snapshot(run_id):
+            if run_id not in snapshots:
+                rows = store().rows("SELECT snapshot FROM runs WHERE id=?", (run_id,))
+                snapshots[run_id] = ({fact["id"]: fact for fact in
+                                      json.loads(rows[0]["snapshot"] or "[]")} if rows else {})
+            return snapshots[run_id]
+
+        data, seen = [], set()
+        for row in store().rows("SELECT i.version,i.result,i.run,m.question_key AS meta_key "
+                                "FROM items i JOIN runs r ON r.id=i.run "
+                                "LEFT JOIN item_meta m ON m.run=i.run AND m.version=i.version "
+                                "WHERE r.topic=? AND i.status='verified' "
+                                "AND (m.question_key=? OR m.question_key IS NULL) "
+                                "ORDER BY i.rowid DESC", (topic_id, question_key(questions))):
+            result = json.loads(row["result"])
+            if row["meta_key"] is None and result.get("questions") != questions:
+                continue
+            version = row["version"]
+            if version in seen:
+                continue
+            seen.add(version)
+            review = latest_review.get(paper_key(version))
+            excluded = blocking.get(paper_key(version)) == "exclude"
+            if excluded and not include_excluded:
+                continue
+            if decision and result.get("decision") != decision:
+                continue
+            if priority and result.get("priority") != priority:
+                continue
+            if rq_id and not any(match["id"] == rq_id and match["verdict"] == "supported"
+                                 for match in result.get("relevance", [])):
+                continue
+            baseline = snapshot(row["run"])
+            referenced = set()
+            comparisons = result.get("comparison", {})
+            for delta in comparisons.get("deltas", []):
+                referenced.update(delta.get("current_ids", []))
+                referenced.update(delta.get("baseline_ids", []))
+            for suggestion in comparisons.get("suggestions", []):
+                referenced.update(suggestion.get("claim_ids", []))
+            data.append({**result, "run_id": row["run"],
+                         "review_status": review["action"] if review else None,
+                         "review_note": (json.loads(review["data"]).get("note")
+                                         if review else None),
+                         "history": {fact_id: baseline[fact_id] for fact_id in referenced
+                                     if fact_id in baseline}})
+        if q:
+            needle = q.casefold()
+
+            def matches(item):
+                paper = item.get("paper", {})
+                if needle in str(paper.get("title", "")).casefold():
+                    return True
+                if needle in str(paper.get("abstract", "")).casefold():
+                    return True
+                reading = item.get("reading")
+                fields = reading.get("fields") if isinstance(reading, dict) else None
+                if isinstance(fields, dict):
+                    for field in fields.values():
+                        if (isinstance(field, dict)
+                                and needle in str(field.get("text") or "").casefold()):
+                            return True
+                return any(needle in str(fact.get("statement", "")).casefold()
+                           for fact in item.get("facts", []))
+
+            data = [item for item in data if matches(item)]
+        if sort == "priority":
+            data.sort(key=lambda item: (item.get("priority") != "high",
+                                        item.get("decision") != "include"))
+        elif sort == "decision":
+            rank = {"include": 0, "review": 1, "skip": 2}
+            data.sort(key=lambda item: rank.get(item.get("decision"), 3))
+        elif sort == "version":
+            data.sort(key=lambda item: item.get("paper", {}).get("version", ""), reverse=True)
         offset = max(offset, 0)
         return {"items": data[offset:offset + max(1, min(limit, 100))], "total": len(data),
                 "reviews": [json.loads(r["data"]) for r in reviews]}
+
+    @app.get("/api/topics/{topic_id}/deferred")
+    def deferred(topic_id: str):
+        _, topic = get_topic(topic_id)
+        questions = current_questions(topic)
+        rows = store().rows("""
+            SELECT version,result,run,meta_key FROM (
+                SELECT i.version,i.status,i.result,i.run,m.question_key AS meta_key,
+                ROW_NUMBER() OVER (PARTITION BY i.version ORDER BY i.rowid DESC) AS seq
+                FROM items i JOIN runs r ON r.id=i.run
+                LEFT JOIN item_meta m ON m.run=i.run AND m.version=i.version
+                WHERE r.topic=? AND r.mode='live'
+                  AND (m.question_key=? OR m.question_key IS NULL)
+            ) WHERE seq=1 AND status='deferred' ORDER BY version
+        """, (topic_id, question_key(questions)))
+        items = []
+        for row in rows:
+            result = json.loads(row["result"])
+            if row["meta_key"] is None and result.get("questions") != questions:
+                continue
+            paper = result.get("paper", {})
+            items.append({"version": row["version"], "title": paper.get("title", ""),
+                          "reason": result.get("reason", ""), "run_id": row["run"]})
+        return {"items": items, "total": len(items)}
+
+    @app.get("/api/topics/{topic_id}/estimate")
+    def estimate(topic_id: str):
+        _, topic = get_topic(topic_id)
+        runs = store().rows("SELECT id FROM runs WHERE topic=? AND mode='live' "
+                            "ORDER BY rowid DESC LIMIT 5", (topic_id,))
+        costs = []
+        for row in runs:
+            requests = store().rows("SELECT cost FROM requests WHERE run=?", (row["id"],))
+            costs.append(sum((Decimal(r["cost"]) for r in requests), Decimal(0)))
+        average = sum(costs, Decimal(0)) / len(costs) if costs else None
+        questions = current_questions(topic)
+        deferred_rows = store().rows("""
+            SELECT result FROM (
+                SELECT i.result,i.status,ROW_NUMBER() OVER
+                (PARTITION BY i.version ORDER BY i.rowid DESC) AS seq
+                FROM items i JOIN runs r ON r.id=i.run
+                WHERE r.topic=? AND r.mode='live'
+            ) WHERE seq=1 AND status='deferred'
+        """, (topic_id,))
+        deferred_count = sum(1 for row in deferred_rows
+                             if json.loads(row["result"]).get("questions") == questions)
+        survey = question_key(current_questions(topic))
+        return {"cap": str(topic.max_cost),
+                "last_run_cost": str(costs[0]) if costs else None,
+                "avg_run_cost": str(average) if average is not None else None,
+                "deferred_count": deferred_count,
+                "estimate": str(average) if average is not None else None,
+                **queue_estimate(store(), topic_id, survey, topic)}
+
+    @app.get("/api/topics/{topic_id}/backlog")
+    def backlog(topic_id: str, state: str | None = None, limit: int = 50):
+        _, topic = get_topic(topic_id)
+        survey = question_key(current_questions(topic))
+        items = store().backlog_rows(topic_id, survey, state=state, limit=limit)
+        return {"items": items, "counts": store().backlog_counts(topic_id, survey),
+                "total": len(items)}
+
+    @app.get("/api/topics/{topic_id}/digest")
+    def digest(topic_id: str, days: int = 1):
+        _, topic = get_topic(topic_id)
+        survey = question_key(current_questions(topic))
+        days = max(1, min(days, 30))
+        until = datetime.now(UTC)
+        since = until - timedelta(days=days)
+        return store().digest(topic_id, survey, since, until)
 
     @app.post("/api/topics/{topic_id}/reviews", status_code=201)
     def review(topic_id: str, input: Review):
         revision, _ = get_topic(topic_id)
         if revision != input.revision_id:
-            raise HTTPException(409, "Revision changed")
+            raise HTTPException(409, "配置已变更，请刷新后重试")
         known = store().rows("SELECT 1 FROM items i JOIN runs r ON r.id=i.run "
                              "WHERE r.topic=? AND i.version=? AND i.status='verified'",
                              (topic_id, input.version_id))
         if not known:
-            raise HTTPException(404, "Verified paper not found")
+            raise HTTPException(404, "未找到已核查的论文")
         identifier = new_id()
         store().execute("INSERT INTO reviews VALUES (?,?,?,?,?)",
                         (identifier, topic_id, input.version_id, input.action,
                          dump(input.model_dump())))
+        store().backlog_review(topic_id, input.version_id, input.action)
+        _, topic = get_topic(topic_id)
+        survey = question_key(current_questions(topic))
+        if input.action == "note" and input.note:
+            store().add_note(topic_id, survey, None, "user", input.note)
+        elif input.action in {"exclude", "restore"}:
+            latest = store().rows("SELECT id FROM runs WHERE topic=? ORDER BY rowid DESC "
+                                  "LIMIT 1", (topic_id,))
+            store().add_correction(latest[0]["id"] if latest else "", topic_id, survey,
+                                   input.version_id, "review", input.action,
+                                   "" if input.action == "exclude" else "excluded",
+                                   "excluded" if input.action == "exclude" else "restored")
         return {"review_id": identifier}
 
     return app
