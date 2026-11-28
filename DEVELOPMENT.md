@@ -28,7 +28,7 @@
 | `storage.py` | SQLite 表、revision/run/item/event/request/review、`item_reading` 阅读卡镜像、`run_matrix` 横向矩阵、历史库最新核查选择。 |
 | `web.py` | FastAPI 路由：课题、运行、事件、预算、简报、证据、库、复核、调度；同源 JSON 校验。 |
 | `evaluate.py` | 摘要组/全文组配对、指标、`brief`/`trace`/`manifest` 子命令。 |
-| `index.html` | 三视图原生页面：配置、监控、RQ 文献库。 |
+| `frontend/` | 正式工作台的 HTML、CSS 与原生 JS；页面路由、配置、监控、课题资料库与账号入口。 |
 
 ### 与 DESIGN 的实质偏差（已评估为可接受）
 

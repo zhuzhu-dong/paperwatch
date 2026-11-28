@@ -9,7 +9,7 @@ from uuid import uuid4
 
 from .domain import READING_FIELDS, READING_VERSION, Topic
 
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 8
 
 
 def dump(value):
@@ -295,6 +295,16 @@ class Store:
             # research_state, open_questions, tasks, notes, corrections and
             # stage_checkpoint are created by the idempotent executescript.
             pass
+        if version < 7:
+            db.execute("CREATE TABLE IF NOT EXISTS documents(id TEXT PRIMARY KEY,topic TEXT NOT NULL,"
+                       "filename TEXT NOT NULL,content TEXT NOT NULL,digest TEXT NOT NULL,created TEXT NOT NULL,"
+                       "UNIQUE(topic,digest))")
+            db.execute("CREATE TABLE IF NOT EXISTS document_analyses(document TEXT REFERENCES documents(id) "
+                       "ON DELETE CASCADE,run TEXT PRIMARY KEY REFERENCES runs(id) ON DELETE CASCADE,"
+                       "budget TEXT NOT NULL,result TEXT,error TEXT)")
+        if version < 8:
+            db.execute("CREATE TABLE IF NOT EXISTS document_sources(document TEXT PRIMARY KEY REFERENCES documents(id) "
+                       "ON DELETE CASCADE, kind TEXT NOT NULL, original BLOB, arxiv TEXT)")
         db.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
 
     @contextmanager
@@ -702,7 +712,7 @@ class Store:
     def digest(self, topic_id, survey_key, since, until):
         """Aggregate one reporting window for a survey."""
         window = []
-        for row in self.rows("SELECT id,status,started FROM runs WHERE topic=?", (topic_id,)):
+        for row in self.rows("SELECT id,status,started FROM runs WHERE topic=? AND mode != 'document_analysis'", (topic_id,)):
             started = parse_time(row["started"])
             if started is not None and since <= started < until:
                 window.append(row)
@@ -863,6 +873,7 @@ class Store:
             db.execute("DELETE FROM research_state WHERE topic=?", (topic_id,))
             db.execute("DELETE FROM open_questions WHERE topic=?", (topic_id,))
             db.execute("DELETE FROM tasks WHERE topic=?", (topic_id,))
+            db.execute("DELETE FROM documents WHERE topic=?", (topic_id,))
             db.execute("DELETE FROM notes WHERE topic=?", (topic_id,))
             db.execute("DELETE FROM corrections WHERE topic=?", (topic_id,))
             db.execute("DELETE FROM stage_checkpoint WHERE topic=?", (topic_id,))

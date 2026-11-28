@@ -1,0 +1,1 @@
+"""Packaged PaperWatch browser assets."""

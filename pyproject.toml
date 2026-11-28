@@ -27,5 +27,9 @@ dev = ["pytest==9.0.3"]
 [tool.pytest.ini_options]
 pythonpath = ["src"]
 
+[tool.setuptools]
+packages = ["paperwatch", "paperwatch_frontend"]
+package-dir = {paperwatch = "src/paperwatch", paperwatch_frontend = "frontend"}
+
 [tool.setuptools.package-data]
-paperwatch = ["index.html"]
+paperwatch_frontend = ["index.html", "app.js", "style.css"]

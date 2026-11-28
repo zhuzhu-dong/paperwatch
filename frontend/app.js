@@ -1,60 +1,3 @@
-<!doctype html>
-<html lang="zh-CN">
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>PaperWatch</title>
-<link rel="icon" href="data:,">
-<style>
-:root{font:16px/1.55 system-ui;color:#192d29;background:#f2f5ef}body{max-width:1100px;margin:auto;padding:32px 20px}header{display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid #29453a;margin-bottom:22px}main{display:grid;grid-template-columns:minmax(260px,1fr) minmax(280px,1.35fr);gap:20px}section{background:#fff;border:1px solid #ccd9cd;padding:18px;border-radius:10px}section:last-child{grid-column:1/-1}h1,h2{margin:0 0 12px}label{display:block;margin:10px 0}button,input,select,textarea{font:inherit;box-sizing:border-box}textarea{width:100%;height:220px;padding:8px}input,select{max-width:100%}button{background:#235345;color:white;border:0;padding:6px 11px;border-radius:5px;margin:4px 2px;cursor:pointer}a{color:#235345}pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:380px;overflow:auto;background:#eef3eb;padding:10px}#message{color:#8b2828;min-height:1.6em}#notice{background:#fff7e0;border:1px solid #e6c65c;padding:6px 10px;border-radius:6px;margin:6px 0}.note{color:#4a5a52;font-size:14px;margin:6px 0}details{margin:10px 0;border-left:3px solid #d6e2d8;padding-left:10px}summary{cursor:pointer;font-weight:600}.toc{background:#f4f8f2;padding:8px 12px;border-radius:6px;margin:10px 0;font-size:14px}.toc a{display:block;padding:1px 0}#report h2{font-size:20px;margin-top:6px}#report h4{margin:10px 0 4px}#report ul{margin:4px 0;padding-left:22px}#report .plain{margin:4px 0}#report code,#report a,#report .plain,#report li,#report h2,#report h4,#report summary{overflow-wrap:anywhere;word-break:break-word}.badge{display:inline-block;padding:1px 7px;border-radius:10px;font-size:12px;color:#fff}.b-include{background:#1a7f37}.b-review{background:#9a6700}.b-skip{background:#6b7280}.v-ok{color:#1a7f37}.v-warn{color:#9a6700}.v-bad{color:#a40e26}article{border-top:1px solid #e2e8e2;padding:12px 0}blockquote{margin:4px 0 4px 10px;padding-left:8px;border-left:2px solid #cbd5cb;color:#465;font-size:14px}.reading{background:#f4f8f2;border:1px solid #d6e2d8;border-radius:8px;padding:8px 10px;margin:8px 0;font-size:14px}.reading-head{font-weight:600;margin-bottom:4px}.reading-field{display:flex;flex-wrap:wrap;gap:6px;align-items:baseline;margin:2px 0}.reading-field.missing{color:#7b857d}.reading-label{font-weight:600;white-space:nowrap}.table-wrap{overflow-x:auto;max-width:100%;margin:8px 0;border:1px solid #d6e2d8;border-radius:8px}.table-wrap table{border-collapse:collapse;width:max-content;min-width:100%;font-size:14px}.table-wrap th,.table-wrap td{border-top:1px solid #e2e8e2;padding:6px 8px;text-align:left;vertical-align:top}.table-wrap th{background:#f4f8f2;white-space:nowrap}@media(max-width:700px){main{display:block}section{margin-bottom:15px}.reading-field{display:block}}
-</style>
-<header><h1>PaperWatch</h1><span>科研文献监测</span></header>
-<div id="message" role="status"></div>
-<div id="notice" role="status" hidden></div>
-<main>
-<section><h2>课题配置</h2>
-<label>已保存课题 <select id="topic"></select></label>
-<label>研究意图（必填）<textarea id="intent" maxlength="300"></textarea></label>
-<label>研究背景（可选）<textarea id="background" maxlength="1000"></textarea></label>
-<label>研究模式 <select id="mode"><option value="focused">目标明确型</option><option value="exploratory">方向探索型</option></select></label>
-<label>草案费用上限（美元） <input id="draftBudget" value="0.10" inputmode="decimal" size="5"></label>
-<button id="draft">生成草案</button>
-<div id="suggestions" aria-live="polite"></div>
-<label>课题名称 <input id="name" maxlength="300"></label>
-<label>分类范围（逗号分隔，留空 = 全部 arXiv）<input id="categories" placeholder="例如 cs.AI, cs.CL；留空 = 全 arXiv"></label>
-<button id="broaden" type="button">放宽到全 arXiv</button>
-<label>种子版本（逗号分隔）<input id="seeds" placeholder="例如 2305.20050v1"></label>
-<label>回看天数（1–30）<input id="lookback" type="number" min="1" max="30"></label>
-<label>定时周期（分钟，留空 = 手动）<input id="interval" type="number" min="30" max="43200"></label>
-<label>运行费用上限（美元）<input id="maxCost" inputmode="decimal"></label>
-<details><summary>高级配置（JSON：问题 / 查询 / 额度等）</summary><textarea id="config" spellcheck="false"></textarea></details>
-<label id="pendingWrap" hidden>模型待确认项 <ul id="pending" style="margin:4px 0 4px 18px;padding:0"></ul></label>
-<pre id="reviewConfig" aria-label="课题确认摘要"></pre>
-<button id="save">确认配置</button><button id="fresh">新课题</button><button id="example" type="button">从示例开始</button><button id="deleteTopic" type="button">删除课题</button>
-</section>
-<section><h2>运行监控</h2>
-<button id="live">实时运行</button><button id="fixture">固定候选运行</button><button id="stop">停止</button>
-<div id="estimate" class="note"></div>
-<div id="schedule" class="note"></div>
-<label>历史运行 <select id="runs"></select></label>
-<div id="status" aria-live="polite"></div>
-<pre id="events"></pre>
-<button id="viewBrief" hidden>阅读简报</button> <a id="brief" hidden download>下载 Markdown</a>
-<div id="deferredPanel"></div>
-<div id="historyPanel"></div>
-<div id="report"></div>
-</section>
-<section><h2>RQ 文献库</h2>
-<label>搜索（标题 / 摘要 / 事实 / 阅读卡片）<input id="search" placeholder="关键词"></label>
-<label>RQ ID <input id="rq" placeholder="全部"></label>
-<label>推荐 <select id="decision"><option value="">全部</option><option value="include">推荐阅读</option><option value="review">待复核</option><option value="skip">未推荐</option></select></label>
-<label>优先级 <select id="priority"><option value="">全部</option><option value="high">高</option><option value="normal">普通</option></select></label>
-<label>排序 <select id="sort"><option value="">最近优先</option><option value="priority">优先级</option><option value="decision">结论</option><option value="version">版本</option></select></label>
-<label><input id="excluded" type="checkbox"> 显示已排除</label>
-<button id="library">刷新文献库</button><button id="more" hidden>加载更多</button>
-<div id="papers"></div>
-</section>
-</main>
-<script>
 const $ = id => document.getElementById(id);
 let topics = [], topic = null, run = null, after = 0, refreshing = false;
 const example = {name:"过程反馈与动作选择",intent:"跟踪过程评分实际参与多步动作选择的论文",background:"",mode:"focused",
@@ -74,15 +17,22 @@ function fill(value){
  $("seeds").value=(value.seeds||[]).join(", ");
  $("lookback").value=value.lookback_days??7;
  $("interval").value=(value.interval_minutes===null||value.interval_minutes===undefined)?"":value.interval_minutes;
+ $("scheduleMode").value=value.interval_minutes?"repeat":"once";
+ $("intervalLabel").hidden=!value.interval_minutes;
  $("maxCost").value=value.max_cost??"0.50";
  const pending=value.pending_confirmations||[];
  const list=$("pending");list.replaceChildren();
  for(const item of pending){const li=document.createElement("li");li.textContent=item;list.append(li);}
  $("pendingWrap").hidden=!pending.length;
 }
+$("scheduleMode").onchange=()=>{
+ const repeat=$("scheduleMode").value==="repeat";$("intervalLabel").hidden=!repeat;
+ $("interval").value=repeat?($("interval").value||"60"):"";
+ $("interval").dispatchEvent(new Event("input"));
+};
 function compose(){
  let base={};
- try{base=JSON.parse($("config").value)||{};}catch{base={};}
+ base=JSON.parse($("config").value||"{}");
  base.name=$("name").value.trim();
  base.intent=$("intent").value.trim();
  base.background=$("background").value.trim();
@@ -91,13 +41,15 @@ function compose(){
  base.seeds=splitList($("seeds").value);
  base.lookback_days=Number($("lookback").value)||7;
  const interval=$("interval").value.trim();
- base.interval_minutes=interval?Number(interval):null;
+ base.interval_minutes=$("scheduleMode").value==="repeat"?Number(interval):null;
  base.max_cost=$("maxCost").value.trim()||"0.50";
  return base;
 }
 function updateSave(){
  const value=compose();
- $("save").disabled=!value.name||!(value.questions&&value.questions.length)||!(value.queries&&value.queries.length);
+ const needsDraft=!value.questions?.length||!value.queries?.length;
+ $("save").disabled=!value.name||!value.intent;
+ $("save").textContent=needsDraft?"生成草案并检查配置":"检查配置";
 }
 function showConfig(){
  try{
@@ -122,28 +74,192 @@ function showConfig(){
 }
 function config(value){$("config").value=JSON.stringify(value,null,2);fill(value);showConfig();}
 for(const id of ["name","intent","background","categories","seeds","lookback","interval","maxCost","mode"]){
- $(id).oninput=showConfig;$(id).onchange=showConfig;
+ $(id).oninput=()=>{try{$("config").value=JSON.stringify(compose(),null,2);showConfig()}catch{$("message").textContent="请先修正高级 JSON"}};
 }
-$("config").oninput=showConfig;
+$("config").oninput=()=>{try{const value=JSON.parse($("config").value);if(!value||typeof value!=="object"||Array.isArray(value))throw Error("请输入配置对象");fill(value);confirmations=value.pending_confirmations||[];showConfig();$("message").textContent=""}catch(e){$("save").disabled=true;$("message").textContent=e.message}};
 async function api(path, method="GET", data){
  const response=await fetch(path,{method,...(data===undefined?{}:{headers:{"Content-Type":"application/json"},body:JSON.stringify(data)})});
+ if(response.status===204)return null;
+ if(response.status===401&&!loggingOut&&!path.startsWith("/api/account/")){location.reload();throw Error("会话已过期")}
  const value=await response.json();
  if(!response.ok) throw Error(typeof value.detail==="string"?value.detail:JSON.stringify(value.detail));
  return value;
 }
 function handle(fn){return async()=>{try{$("message").textContent="";await fn();}catch(error){$("message").textContent=error.message;}};}
 function option(value,label){return new Option(label,value);}
-function selectRun(value){run=value||null;after=0;$("events").textContent="";$("brief").hidden=true;$("status").textContent="";}
+function selectRun(value){run=value||null;after=0;$("report").replaceChildren();$("viewBrief").textContent="查看简报";$("viewBrief").hidden=true;$("events").textContent="";$("brief").hidden=true;$("status").textContent="";}
 async function loadTopics(selected){
  topics=await api("/api/topics");
  $("topic").replaceChildren(option("","新课题"),...topics.map(t=>option(t.topic_id,t.config.name)));
  $("topic").value=selected||"";
- await changeTopic();
+ await changeTopic(); drawCards();
+}
+let noteTimer, noteView = 0, previewFile = null;
+function notesPath(){return "/api/topics/"+topic.topic_id+"/documents";}
+async function resetNotes(selected){
+ clearTimeout(noteTimer); ++noteView;
+ $("notesSection").hidden=!(topic && screenName==="collection" && libraryTab==="notes");
+ $("notePanel").hidden=true; $("noteList").replaceChildren(option("","选择资料")); $("noteSource").textContent=""; $("noteResult").replaceChildren();
+ setReadingMode(false); $("readingPreview").replaceChildren();
+ $("noteFile").value=""; previewFile=null; $("notePreview").textContent=""; $("importNote").disabled=true;
+ if(!topic)return;
+ $("noteBudget").value=topic.config.max_cost;
+ const path=notesPath(), rows=await api(path);
+ if(!topic||notesPath()!==path)return;
+ for(const row of rows)$("noteList").append(option(row.id,(materialKinds[row.kind]||"研究笔记")+" · "+row.filename+" · "+row.created));
+ if(rows.length)$("noteList").value=selected||rows[0].id;
+ await viewNote();
+}
+const materialKinds={html:"网页快照", pdf:"论文全文", reading:"阅读清单条目"};
+function setReadingMode(reading){
+ $("budgetLabel").hidden=reading; $("modelNotice").hidden=reading;
+ $("importNote").textContent=reading?"确认导入所选条目":"导入并分析";
+}
+function showReadingPreview(preview){
+ const panel=$("readingPreview");
+ for(const issue of preview.issues)panel.append(el("p",null,issue));
+ for(const item of preview.items){
+  const label=el("label"), box=el("input");
+  box.type="checkbox";box.value=item.index;box.disabled=!!item.errors.length;
+  const record=item.record;
+  label.append(box, [record.title||"无标题",record.id,record.year,record.doi,...item.errors].filter(Boolean).join(" · "));
+  panel.append(label);
+ }
+ if(!preview.items.length)panel.append(el("p",null,"没有可导入的完整条目"));
+ panel.onchange=()=>{$("importNote").disabled=!panel.querySelector("input:checked")};
+}
+async function readPdf(file){
+ return new Promise((resolve,reject)=>{
+  const reader=new FileReader();
+  reader.onload=()=>resolve(reader.result.split(",")[1]);
+  reader.onerror=()=>reject(Error("无法读取 PDF 文件"));
+  reader.readAsDataURL(file);
+ });
+}
+$("noteFile").onchange=handle(async()=>{
+ const file=$("noteFile").files[0]; previewFile=null; $("importNote").disabled=true;
+ $("notePreview").textContent="";$("readingPreview").replaceChildren();setReadingMode(false);
+ if(!file)return;
+ const pdf=/\.pdf$/i.test(file.name), reading=/\.json$/i.test(file.name);
+ if(!/\.(md|txt|pdf|html?|json)$/i.test(file.name))throw Error("不支持此文件格式");
+ if(file.size>(pdf?20000000:262144))throw Error(pdf?"PDF 最大 20 MB":"文本文件最大 256 KiB");
+ let content;
+ if(pdf)content=await readPdf(file);
+ else{
+  try{content=new TextDecoder("utf-8",{fatal:true,ignoreBOM:true}).decode(await file.arrayBuffer());}
+  catch{throw Error("文件必须是 UTF-8 文本");}
+  if(!content.trim()||content.includes("\0"))throw Error("文件必须包含有效文本");
+ }
+ if($("noteFile").files[0]!==file)return;
+ const payload={filename:file.name,content};
+ if(reading){
+  setReadingMode(true);
+  const preview=await api(selected()+"/reading-list/preview","POST",payload);
+  if($("noteFile").files[0]!==file)return;
+  showReadingPreview(preview);
+ }else{
+  $("notePreview").textContent=pdf?file.name:content;
+  $("importNote").disabled=false;
+ }
+ previewFile=payload;
+});
+$("importNote").onclick=handle(async()=>{
+ if(!previewFile)return;
+ const path=notesPath(), reading=/\.json$/i.test(previewFile.filename);
+ const boxes=$("readingPreview").querySelectorAll("input:checked");
+ $("importNote").disabled=true;
+ try{
+  const saved=reading
+   ? await api(selected()+"/reading-list","POST",{...previewFile,selected:[...boxes].map(b=>Number(b.value))})
+   : await api(path,"POST",{...previewFile,budget:$("noteBudget").value});
+  if(topic && notesPath()===path){
+   await resetNotes(reading?saved.ids[0]:saved.id);
+   $("message").textContent=reading?"已保存所选条目："+saved.ids.length:saved.duplicate?"资料已存在，已打开已有记录":saved.busy?"资料已保存，可在当前任务结束后启动分析":"资料已保存";
+  }
+ }finally{if(previewFile)$("importNote").disabled=reading?!$("readingPreview").querySelector("input:checked"):false}
+});
+$("noteList").onchange=handle(viewNote);
+$("closeNote").onclick=()=>{
+ $("noteList").value=""; viewNote(); $("noteList").focus();
+};
+async function viewNote(){
+ clearTimeout(noteTimer); const token=++noteView, id=$("noteList").value;
+ $("notePanel").hidden=!id||!topic;
+ if($("notePanel").hidden)return;
+ const path=notesPath()+"/"+id, doc=await api(path);
+ if(token!==noteView)return;
+ const lines=doc.content.replace(/\r\n?/g,"\n").split("\n"), source=$("noteSource"), output=$("noteResult");
+ $("sourceDetails").open=false; source.textContent=lines.map((line,i)=>(i+1)+"  "+line).join("\n"); output.replaceChildren();
+ function button(label,fn){const b=el("button",null,label); b.onclick=handle(fn);output.append(b);}
+ if(doc.kind==="html"||doc.kind==="pdf"){
+  const original=el("a",null,"下载原件");original.href=path+"/original";output.append(original);
+  if(doc.arxiv)output.append(" · ",arxivLink(doc.arxiv,null,"查看关联论文"));
+ }
+ if(doc.kind==="reading")output.append(el("pre",null,doc.content));
+ const active=doc.analyses.find(a=>a.status==="running");
+ if(active){
+  button("停止分析",async()=>{await api("/api/runs/"+active.run+"/cancel","POST",{});await viewNote();});
+  noteTimer=setTimeout(handle(viewNote),1500);
+ }else if(doc.kind!=="reading"){
+  if(!doc.analyses.length)output.append(el("p",null,"已保存，等待手动启动分析"));
+  button(doc.analyses.length?"重新分析":"开始分析",async()=>{
+   const res=await api(path+"/analyses","POST",{budget:$("noteBudget").value});
+   if(res.busy)throw Error("其他任务正在运行，请稍后再分析");
+   await viewNote();
+  });
+ }
+ for(const a of doc.analyses){
+  output.append(el("p",null,(materialKinds[doc.kind]||"笔记")+"分析 · "+a.started+" · "+a.status+(a.error?" · "+a.error:"")));
+  if(!a.result)continue;
+  if(a.result.scope)output.append(el("p","note",a.result.scope));
+  function citation(p){
+   const label=p.start===p.end?String(p.start):p.start+"–"+p.end;
+   const ref=el("button","line-ref","〔"+(doc.kind==="pdf"?"页 ":"")+label+"〕");
+   ref.title="查看原文第 "+label+(doc.kind==="pdf"?" 页":" 行"); ref.setAttribute("aria-label",ref.title);
+   ref.onclick=()=>{
+    $("sourceDetails").open=true;
+    const numbered=lines.map((line,i)=>(i+1)+"  "+line);
+    const mark=el("mark",null,numbered.slice(p.start-1,p.end).join("\n"));
+    source.replaceChildren(numbered.slice(0,p.start-1).map(x=>x+"\n").join(""),mark,"\n"+numbered.slice(p.end).join("\n"));
+    mark.scrollIntoView({block:"nearest"});
+   };
+   return ref;
+  }
+  output.append(el("h3",null,"摘要"));
+  const paragraph=el("p");
+  for(const p of a.result.summary) paragraph.append(p.text,citation(p)," ");
+  output.append(paragraph);
+  for(const conflict of a.result.conflicts||[]){
+   output.append(el("h3",null,"说法有分歧 · "+conflict.subject));
+   const wrap=el("div","table-wrap"), table=el("table"), header=table.insertRow();
+   for(const title of ["来源","说法","原文"])header.append(el("th",null,title));
+   for(const p of conflict.statements){
+    const row=table.insertRow();
+    row.insertCell().textContent=p.source;row.insertCell().textContent=p.text;
+    row.insertCell().append(citation(p));
+   }
+   wrap.append(table);output.append(wrap);
+  }
+  if(a.result.observations.length){
+   output.append(el("h3",null,"需留意"));
+   for(const p of a.result.observations){
+    const item=el("p",null,p.text); item.append(citation(p));output.append(item);
+   }
+  }
+  if(a.result.questions.length){
+   const more=el("details");more.append(el("summary",null,"可选追问（"+a.result.questions.length+"）"));
+   for(const p of a.result.questions){
+    const item=el("p",null,p.text);item.append(citation(p));more.append(item);
+   }
+   output.append(more);
+  }
+ }
 }
 async function changeTopic(){
  topic=topics.find(t=>t.topic_id===$("topic").value)||null;
- confirmations=[];draftMeta="";
+ confirmations=topic?.config.pending_confirmations||[];draftMeta="";
  config(topic?.config||blank);
+ await resetNotes();
  $("suggestions").replaceChildren();
  const ready=!!topic?.config.fixture_versions?.length;
  $("fixture").disabled=!ready;
@@ -242,10 +358,9 @@ function renderSuggestions(draft){
  if(!root.childNodes.length){const note=document.createElement("div");note.textContent="无额外建议";root.append(note);}
 }
 $("topic").onchange=handle(changeTopic);
-$("fresh").onclick=handle(async()=>{$("topic").value="";await changeTopic();});
-$("example").onclick=handle(async()=>{config(example);});
+$("example").onclick=handle(async()=>{await openTopic("","editor");config(example);});
 $("broaden").onclick=handle(async()=>{$("categories").value="";showConfig();});
-$("draft").onclick=handle(async()=>{
+async function generateDraft(){
  const data=await api("/api/topics/draft","POST",{intent:$("intent").value,background:$("background").value,budget:$("draftBudget").value});
  const draft=data.draft, current=compose();
  confirmations=draft.pending_confirmations||[];
@@ -253,16 +368,25 @@ $("draft").onclick=handle(async()=>{
  config({...current,mode:draft.mode,questions:draft.questions,queries:draft.queries,
   exclusions:draft.exclusions,pending_confirmations:confirmations});
  renderSuggestions(draft);
-});
+}
+$("draft").onclick=handle(generateDraft);
 $("save").onclick=handle(async()=>{
- const data=compose();
+ let data=compose();
+ if($("scheduleMode").value==="repeat"&&(!Number.isInteger(data.interval_minutes)||data.interval_minutes<30||data.interval_minutes>43200))throw Error("监测间隔应为 30 至 43200 的整数分钟");
  if(!data.name)throw Error("请填写课题名称");
  if(!data.questions||!data.questions.length||!data.queries||!data.queries.length)
-  throw Error("请先生成草案以填充问题与查询");
+ { $("save").disabled=true;try{await generateDraft();data=compose()}finally{updateSave()} }
+ reviewAndStart(data);
+});
+async function persistTopic(data,startLive){
  const saved=topic?await api(selected(),"PUT",{expected_revision:topic.revision_id,patch:data}):await api("/api/topics","POST",data);
  if(saved.warning)$("message").textContent=saved.warning;
  await loadTopics(saved.topic_id);
-});
+ if(!startLive){navigate("home");return}
+ navigate("monitor");
+ const started=await api(selected()+"/runs","POST",{mode:"live"});
+ selectRun(started.run_id);await loadRuns();await refresh();
+}
 for(const mode of ["live","fixture"]){$(mode).onclick=handle(async()=>{
  const value=await api(selected()+"/runs","POST",{mode});selectRun(value.run_id);await loadRuns();await refresh();
 });}
@@ -272,13 +396,11 @@ $("library").onclick=handle(()=>loadLibrary(true));
 $("more").onclick=handle(()=>loadLibrary(false));
 for(const id of ["sort","decision","priority","rq"]){$(id).onchange=handle(()=>loadLibrary(true));}
 $("search").addEventListener("keydown",e=>{if(e.key==="Enter")handle(()=>loadLibrary(true))();});
-$("viewBrief").onclick=handle(async()=>{if(!run)return;const text=await fetchText("/api/runs/"+run+"/brief");renderBrief(text);$("report").scrollIntoView({behavior:"smooth"});});
-$("deleteTopic").onclick=handle(async()=>{
- if(!topic)throw Error("请先选择已保存课题");
- if(!confirm("删除该课题及其所有版本、运行、文献库、事件与请求？不可撤销。"))return;
- await api(selected(),"DELETE",{});
- $("topic").value="";await loadTopics();
-});
+$("viewBrief").onclick=handle(async()=>{if(!run)return;if($("report").childElementCount){$("report").replaceChildren();$("viewBrief").textContent="查看简报";return}const text=await fetchText("/api/runs/"+run+"/brief");renderBrief(text);$("viewBrief").textContent="收起简报";$("report").scrollIntoView({behavior:"smooth"});});
+async function deleteTopic(t){
+ if(!confirm("删除课题「"+t.config.name+"」及其论文、笔记、运行记录和配置版本？此操作不可撤销。"))return;
+ await api("/api/topics/"+t.topic_id,"DELETE",{});await loadTopics();navigate("home");
+}
 let libOffset = 0, libTotal = 0, notifiedRun = null, lastTerminal = null;
 function splitRow(line){
  const cells=[];let cur="",esc=false;
@@ -391,6 +513,21 @@ async function loadLibrary(reset){
   q:$("search").value.trim(),sort:$("sort").value,offset:libOffset,limit:20});
  for(const key of ["rq_id","decision","priority","q","sort"])if(!query.get(key))query.delete(key);
  const data=await api(root+"/library?"+query);
+ if(reset){
+  const docs=await api(root+"/documents");
+  if(!topic||root!==selected())return;
+  const panel=$("uploadedPapers");panel.replaceChildren();
+  const imported=docs.filter(d=>(d.kind==="pdf"||d.kind==="reading")&&
+   d.filename.toLowerCase().includes($("search").value.trim().toLowerCase()));
+  if(imported.length){
+   panel.append(el("h3",null,"手动导入的论文"));
+   for(const d of imported){
+    const b=el("button",null,d.filename);
+    b.onclick=handle(async()=>{libraryTab="notes";navigate("collection");await resetNotes(d.id)});
+    panel.append(b);
+   }
+  }
+ }
  libTotal=data.total;libOffset+=data.items.length;
  let summary=$("papers").querySelector(".library-summary");
  if(!summary){summary=el("p","library-summary");$("papers").prepend(summary);}
@@ -418,15 +555,20 @@ async function loadDeferred(){
  }
  panel.append(list);
 }
+function scheduleLabel(t){
+ if(!t.config.interval_minutes)return "单次运行 · 本轮结束后需手动启动下一轮";
+ const due=t.next_due?new Date(t.next_due).toLocaleString():"正在安排";
+ return "持续监测 · 每 "+t.config.interval_minutes+" 分钟 · 下次自动运行："+due;
+}
 async function loadEstimate(){
  if(!topic){$("estimate").textContent="";$("schedule").textContent="";return;}
  const data=await api("/api/topics/"+topic.topic_id+"/estimate");
  $("estimate").textContent="预计再跑一轮 ≈ "+(data.estimate?("$"+data.estimate):"—")+"（上限 $"+data.cap+"）· 延期 "+data.deferred_count+" 篇";
- $("schedule").textContent=topic.next_due?("下次自动运行："+topic.next_due):"未设置定时（手动运行）";
+ $("schedule").textContent=scheduleLabel(topic);
 }
 async function showBrief(runId){
  selectRun(runId);await refresh();
- const text=await fetchText("/api/runs/"+runId+"/brief");renderBrief(text);
+ const text=await fetchText("/api/runs/"+runId+"/brief");renderBrief(text);$("viewBrief").textContent="收起简报";
  $("report").scrollIntoView({behavior:"smooth"});
 }
 async function loadHistory(){
@@ -441,10 +583,10 @@ async function loadHistory(){
   li.append(el("div",null,(r.revision_name||"(未命名)")+" · "+r.mode+" · "+r.status+" · $"+r.cost+" · 请求 "+r.requests+" · 核查 "+(counts.verified||0)+" / 延期 "+(counts.deferred||0)+(counts.error?(" / 失败 "+(counts.error||0)):"")));
   li.append(el("div","note",r.started+" → "+(r.ended||"—")+" · "+r.id));
   const view=el("button",null,"查看简报");view.onclick=handle(()=>showBrief(r.id));li.append(view);
-  const cont=el("button",null,"继续");
+  const cont=el("button",null,"按此配置再跑一轮");
   cont.onclick=handle(async()=>{const v=await api("/api/runs/"+r.id+"/continue","POST",{});selectRun(v.run_id);await loadRuns();await refresh();await loadHistory();});
   li.append(cont);
-  const del=el("button",null,"删除");
+  const del=el("button","danger","删除本轮记录");
   del.onclick=handle(async()=>{if(!confirm("删除该运行及其条目、事件、请求？不可撤销。"))return;
    await api("/api/runs/"+r.id,"DELETE",{});if(run===r.id)selectRun(null);
    await loadRuns();await loadHistory();await loadDeferred();await loadEstimate();});
@@ -459,7 +601,7 @@ async function pollSchedule(){
   const values=await api("/api/topics");
   const current=values.find(t=>t.topic_id===topic.topic_id);
   if(current){topic.next_due=current.next_due;
-   $("schedule").textContent=current.next_due?("下次自动运行："+current.next_due):"未设置定时（手动运行）";}
+   $("schedule").textContent=scheduleLabel(current);}
   const runs=await api("/api/topics/"+topic.topic_id+"/runs");
   const running=runs.find(r=>r.status==="running");
   if(running&&running.id!==run&&running.id!==notifiedRun){
@@ -470,7 +612,7 @@ async function pollSchedule(){
     if(Notification.permission==="granted")new Notification("PaperWatch",{body:text});
     else if(Notification.permission!=="denied")Notification.requestPermission();
    }
-   await loadRuns();
+   if(screenName==="monitor"){selectRun(running.id);await loadRuns();await refresh()}else await loadRuns();
   }
  }catch(error){}
 }
@@ -571,7 +713,187 @@ function renderBrief(markdown){
  highlightVerdicts(root);
 }
 async function fetchText(path){const r=await fetch(path);const t=await r.text();if(!r.ok)throw Error(t||("HTTP "+r.status));return t;}
-setInterval(handle(refresh),1000);
+setInterval(()=>{if(screenName==="monitor"&&run)refresh().catch(e=>{$("message").textContent=e.message})},1000);
 setInterval(pollSchedule,15000);
-handle(()=>loadTopics())();
-</script>
+let screenName="home",libraryTab="papers",registerOwner=false;
+const screens={settings:"设置",home:"首页",editor:"课题配置",collections:"资料库",collection:"课题资料库",monitor:"运行监控"};
+function pagePath(view){
+ const id=topic?.topic_id;
+ if(view==="settings")return "/settings";
+ if(view==="editor")return id?"/topics/"+id+"/edit":"/topics/new";
+ if(view==="collection")return "/topics/"+id+"/library/"+libraryTab;
+ if(view==="monitor")return id?"/topics/"+id+"/monitor":"/monitor";
+ return view==="collections"?"/library":"/home";
+}
+function navigate(view,write=true){
+ if(write && location.pathname!==pagePath(view))history.pushState(null,"",pagePath(view));
+ screenName=view;closeAccountMenu();
+ if(view==="settings")renderProfile();
+ for(const id of ["home","collections","editor","monitor","settings"])$(id).hidden=id!==view;
+ $("topicPicker").hidden=view!=="monitor";$("libraryNav").hidden=view!=="collection";
+ $("libraryName").textContent=topic?.config.name||"资料库";
+ $("editorTitle").textContent=topic?"修改课题配置":"创建课题";
+ $("paperPanel").hidden=view!=="collection"||libraryTab!=="papers";
+ $("notesSection").hidden=view!=="collection"||libraryTab!=="notes";
+ $("notesTab").classList.toggle("active",libraryTab==="notes");
+ $("papersTab").classList.toggle("active",libraryTab==="papers");
+ document.querySelectorAll("aside [data-page]").forEach(b=>b.classList.toggle("active",b.dataset.page===({collection:"collections",editor:"home"}[view]||view)));
+ $("crumb").textContent="工作台　/　"+screens[view];
+ window.scrollTo(0,0);
+}
+async function openTopic(id,view,tab="papers",write=true){
+ $("topic").value=id;await changeTopic();libraryTab=tab;navigate(view,write);
+ if(view==="collection"){if(tab==="notes")await resetNotes();else await loadLibrary(true)}
+ if(view==="monitor"&&$("runs").options.length>1){selectRun($("runs").options[1].value);$("runs").value=run;await refresh()}
+}
+function drawCards(){
+ for(const [id,view] of [["topicCards","home"],["collectionCards","collections"]]){
+  const root=$(id);root.replaceChildren();
+  if(!topics.length)root.append(el("p","card","暂无课题，请先在首页创建课题。"));
+  for(const t of topics){
+   const card=el("article","card row"),info=el("div"),actions=el("div");
+   info.append(el("h3",null,t.config.name),el("small",null,t.config.intent));
+   function action(label,fn,cls){
+    const button=el("button",cls,label);button.onclick=handle(fn);actions.append(button);
+   }
+   if(view==="home"){
+    actions.className="topic-actions";
+    action("查看运行",()=>openTopic(t.topic_id,"monitor"),"primary");
+    action("导入资料",async()=>{await openTopic(t.topic_id,"collection","notes");$("noteFile").focus()});
+    action("修改配置",()=>openTopic(t.topic_id,"editor"));
+    const more=el("details","topic-more"),toggle=el("summary",null,"⋯");
+    toggle.setAttribute("aria-label","更多操作");toggle.title="更多操作";
+    const remove=el("button","danger","删除课题");
+    remove.onclick=handle(async()=>{more.open=false;await deleteTopic(t)});
+    more.append(toggle,remove);actions.append(more);
+   }else action("进入资料库",()=>openTopic(t.topic_id,"collection"));
+   card.append(info,actions);root.append(card);
+  }
+ }
+}
+document.querySelectorAll("[data-page]").forEach(b=>b.onclick=handle(async()=>{
+ if(b.dataset.page==="monitor"&&topics.length){await openTopic(topic?.topic_id||topics[0].topic_id,"monitor");return}
+ navigate(b.dataset.page);
+}));
+$("newTopic").onclick=handle(()=>openTopic("","editor"));
+$("topic").onchange=handle(()=>openTopic($("topic").value,"monitor"));
+$("papersTab").onclick=handle(async()=>{libraryTab="papers";navigate("collection");await loadLibrary(true)});
+$("notesTab").onclick=handle(async()=>{libraryTab="notes";navigate("collection");await resetNotes()});
+function reviewAndStart(data){
+ const root=$("reviewItems");root.replaceChildren(el("p",null,data.name));
+ for(const q of data.questions)root.append(el("p",null,q.rq_id+" · "+q.text));
+ const prompts=data.pending_confirmations||[], controls=[];
+ for(const question of prompts){
+  const field=el("fieldset"),answer=el("input"),choices=[];
+  field.append(el("legend",null,question));answer.hidden=true;answer.placeholder="填写回答";answer.maxLength=300;
+  answer.setAttribute("aria-label","其他回答");
+  for(const value of ["确认","否认","其他回答"]){
+   const label=el("label","choice"),box=el("input");box.type="radio";box.name="answer"+controls.length;box.value=value;box.required=true;
+   box.onchange=()=>{answer.hidden=value!=="其他回答";answer.required=!answer.hidden;if(!answer.hidden)answer.focus()};
+   label.append(box,document.createTextNode(value));field.append(label);choices.push(box);
+  }
+  field.append(answer);root.append(field);controls.push({question,choices,answer});
+ }
+ if(!prompts.length)root.append(el("p",null,"当前配置没有待确认项。"));
+ $("reviewCost").textContent=(data.interval_minutes?"持续监测：每 "+data.interval_minutes+" 分钟运行一轮，保存后生效。":"单次运行。")+"每轮费用上限 $"+data.max_cost;
+ $("reviewDialog").showModal();$("revise").onclick=()=>$("reviewDialog").close();
+ $("reviewForm").onsubmit=async e=>{
+  e.preventDefault();const button=e.submitter;button.disabled=true;
+  if(controls.length)data.clarifications=controls.map(({question,choices,answer})=>{const value=choices.find(b=>b.checked).value;return {question,answer:value==="其他回答"?answer.value.trim():value}});
+  data.pending_confirmations=[];
+  try{await persistTopic(data,button.value==="start")}catch(error){$("message").textContent=error.message}
+  finally{button.disabled=false;$("reviewDialog").close()}
+ };
+}
+let profile;
+function renderProfile(){
+ const name=profile.nickname||profile.email;
+ $("displayName").textContent=name;$("accountMenuButton").title=name;
+ $("avatar").textContent=Array.from(name)[0].toLocaleUpperCase();
+ $("profileEmail").value=profile.email;
+ for(const field of ["nickname","affiliation","interests"])$(field).value=profile[field];
+}
+function closeAccountMenu(){
+ $("accountMenu").hidden=true;$("accountMenuButton").setAttribute("aria-expanded","false");
+}
+$("accountMenuButton").onclick=()=>{
+ const menu=$("accountMenu");menu.hidden=!menu.hidden;
+ $("accountMenuButton").setAttribute("aria-expanded",String(!menu.hidden));
+};
+document.addEventListener("click",e=>{if(!e.target.closest(".account-box"))closeAccountMenu()});
+document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!$("accountMenu").hidden){closeAccountMenu();$("accountMenuButton").focus()}});
+$("openPassword").onclick=()=>{$("message").textContent="";$("passwordDialog").showModal()};
+$("cancelPassword").onclick=()=>$("passwordDialog").close();
+$("passwordDialog").onclose=()=>{$("passwordForm").reset();$("passwordStatus").textContent=""};
+$("passwordDialog").oncancel=e=>{if($("cancelPassword").disabled)e.preventDefault()};
+$("passwordForm").onsubmit=async e=>{
+ e.preventDefault();const form=e.currentTarget,button=e.submitter,status=$("passwordStatus");
+ const {current_password,new_password,confirmation}=Object.fromEntries(new FormData(form));
+ if(new_password!==confirmation){status.textContent="两次输入的新密码不一致";form.elements.confirmation.focus();return}
+ button.disabled=true;$("cancelPassword").disabled=true;
+ try{await api("/api/account/password","PUT",{current_password,new_password});$("passwordDialog").close();$("message").textContent="密码已更新"}
+ catch(error){status.textContent=error.message}finally{button.disabled=false;$("cancelPassword").disabled=false}
+};
+$("profileForm").onsubmit=async e=>{
+ e.preventDefault();
+ try{profile=await api("/api/account/profile","PUT",{nickname:$("nickname").value,affiliation:$("affiliation").value,interests:$("interests").value});renderProfile();$("message").textContent="资料已保存"}catch(error){$("message").textContent=error.message}
+};
+$("deleteAccount").onclick=()=>{$("deletionForm").reset();$("deletionError").textContent="";$("deletionDialog").showModal()};
+$("cancelDeletion").onclick=()=>$("deletionDialog").close();
+$("deletionForm").onsubmit=async e=>{
+ e.preventDefault();const button=e.submitter;button.disabled=true;
+ try{await api("/api/account","DELETE",{password:$("deletionPassword").value});location.replace("/login")}
+ catch(error){$("deletionError").textContent=error.message}
+ finally{button.disabled=false}
+};
+let ownerExists=false,loggingOut=false;
+function accountMode(register,write=true){
+ const path=register?"/register":"/login";
+ if(write && location.pathname!==path)history.pushState(null,"",path+location.search);
+ registerOwner=register;$("accountError").textContent="";
+ $("loginTab").classList.toggle("active",!register);$("registerTab").classList.toggle("active",register);
+ $("accountTitle").textContent=register?"注册":"登录";
+ $("accountHint").textContent=register?(ownerExists?"本机工作区已有账号，请切换到登录。":"注册后可管理本机已有的课题与资料。"):(ownerExists?"登录后继续查看课题与资料。":"首次使用？请选择注册创建工作区账号。");
+ $("password").autocomplete=register?"new-password":"current-password";
+ $("accountSubmit").textContent=register?"注册并进入":"登录";
+ $("accountSubmit").disabled=register&&ownerExists;
+}
+$("loginTab").onclick=()=>accountMode(false);$("registerTab").onclick=()=>accountMode(true);
+async function restorePage(){
+ const path=location.pathname, match=path.match(/^\/topics\/([^/]+)\/(edit|monitor|library\/(papers|notes))$/);
+ if(match&&topics.some(t=>t.topic_id===match[1])){
+  await openTopic(match[1],match[2]==="edit"?"editor":match[2]==="monitor"?"monitor":"collection",match[3]||"papers",false);return;
+ }
+ if(path==="/topics/new"){await openTopic("","editor","papers",false);return}
+ if(path==="/settings"){navigate("settings",false);return}
+ if(path==="/library"){navigate("collections",false);return}
+ if(path==="/monitor"){await openTopic("","monitor","papers",false);return}
+ if(path!=="/home")history.replaceState(null,"","/home");
+ navigate("home",false);
+}
+async function bootstrap(){
+ if($("passwordDialog").open)$("passwordDialog").close();
+ if($("deletionDialog").open)$("deletionDialog").close();
+ if($("reviewDialog").open)$("reviewDialog").close();
+ const status=await api("/api/account/status");ownerExists=status.registered;
+ $("shell").hidden=!status.authenticated;$("auth").hidden=status.authenticated;
+ const authPath=["/login","/register"].includes(location.pathname);
+ if(status.authenticated){
+  if(authPath){
+   const next=new URLSearchParams(location.search).get("next");
+   history.replaceState(null,"",next&&/^\/(settings|home|monitor|library|topics\/[a-z0-9/-]+)$/.test(next)?next:"/home");
+  }
+  profile=await api("/api/account/profile");renderProfile();await loadTopics();await restorePage();return;
+ }
+ if(!authPath)history.replaceState(null,"","/login"+(location.pathname==="/"?"":"?next="+encodeURIComponent(location.pathname)));
+ accountMode(location.pathname==="/register",false);
+}
+let routeQueue=Promise.resolve();
+window.addEventListener("popstate",()=>{routeQueue=routeQueue.then(bootstrap).catch(error=>{$("message").textContent=error.message})});
+$("accountForm").onsubmit=async e=>{
+ e.preventDefault();$("accountSubmit").disabled=true;
+ try{await api("/api/account/"+(registerOwner?"register":"login"),"POST",{email:$("email").value,password:$("password").value});$("password").value="";await bootstrap()}
+ catch(error){$("accountError").textContent=error.message}finally{$("accountSubmit").disabled=false}
+};
+$("logout").onclick=handle(async()=>{loggingOut=true;try{await api("/api/account/logout","POST",{});location.replace("/login")}catch(error){loggingOut=false;throw error}});
+bootstrap().catch(error=>{document.body.textContent="工作台加载失败："+error.message});

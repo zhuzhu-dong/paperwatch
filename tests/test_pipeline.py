@@ -14,7 +14,11 @@ from paperwatch.evidence import locate, normalize, search
 from paperwatch.research import compare, decide, investigate, metadata
 from paperwatch.storage import Store, dump, paper_key, question_key
 from paperwatch.tools import Gateway, Limit, ToolError
+from functools import partial
 from paperwatch.web import create_app, due_topics
+
+
+workspace_app = partial(create_app, require_login=False)
 
 
 def topic():
@@ -300,7 +304,7 @@ def test_expanded_candidate_gets_screening_slot(tmp_path, monkeypatch, backlog):
 
 
 def test_web_revision_and_origin(tmp_path):
-    with TestClient(create_app(tmp_path / "state.sqlite")) as client:
+    with TestClient(workspace_app(tmp_path / "state.sqlite")) as client:
         config = topic().model_dump(mode="json")
         assert client.post("/api/topics", json=config, headers={
             "Origin": "https://unexpected.example"}).status_code == 403
@@ -1002,7 +1006,7 @@ def test_comparison_simplified_retry_recovers_rejected_draft(tmp_path):
 
 
 def test_library_filters_and_review_exclusion(tmp_path):
-    with TestClient(create_app(tmp_path / "state.sqlite")) as client:
+    with TestClient(workspace_app(tmp_path / "state.sqlite")) as client:
         config = topic().model_dump(mode="json")
         record = client.post("/api/topics", json=config).json()
         store = client.app.state.service.store
@@ -1289,7 +1293,7 @@ def test_brief_without_matrix_has_no_matrix_section(tmp_path):
 
 
 def test_fixture_run_requires_manifest(tmp_path):
-    with TestClient(create_app(tmp_path / "state.sqlite")) as client:
+    with TestClient(workspace_app(tmp_path / "state.sqlite")) as client:
         config = topic().model_dump(mode="json")
         config["fixture_versions"] = []
         record = client.post("/api/topics", json=config).json()
@@ -1300,7 +1304,7 @@ def test_fixture_run_requires_manifest(tmp_path):
 
 
 def test_brief_available_for_stopped_runs(tmp_path):
-    with TestClient(create_app(tmp_path / "state.sqlite")) as client:
+    with TestClient(workspace_app(tmp_path / "state.sqlite")) as client:
         config = topic().model_dump(mode="json")
         record = client.post("/api/topics", json=config).json()
         store = client.app.state.service.store
@@ -1324,7 +1328,7 @@ def test_brief_available_for_stopped_runs(tmp_path):
 
 
 def test_evidence_scoped_to_topic(tmp_path):
-    with TestClient(create_app(tmp_path / "state.sqlite")) as client:
+    with TestClient(workspace_app(tmp_path / "state.sqlite")) as client:
         config = topic().model_dump(mode="json")
         first = client.post("/api/topics", json=config).json()
         second = client.post("/api/topics", json=config).json()
@@ -1367,7 +1371,7 @@ def test_draft_records_run_and_cost(tmp_path, monkeypatch):
                         classmethod(lambda cls: Model("https://example.org", "m", "k",
                                                       Decimal(0), Decimal(0))))
     monkeypatch.setattr("paperwatch.tools.Gateway.ask", fake_ask)
-    with TestClient(create_app(tmp_path / "state.sqlite")) as client:
+    with TestClient(workspace_app(tmp_path / "state.sqlite")) as client:
         response = client.post("/api/topics/draft",
                                json={"intent": "explore", "budget": "0.10"})
         assert response.status_code == 200, response.text
@@ -1401,7 +1405,7 @@ def test_brief_does_not_escape_colon(tmp_path):
 
 
 def test_invalid_topic_returns_readable_error(tmp_path):
-    with TestClient(create_app(tmp_path / "state.sqlite")) as client:
+    with TestClient(workspace_app(tmp_path / "state.sqlite")) as client:
         config = topic().model_dump(mode="json")
         config.pop("name")
         response = client.post("/api/topics", json=config)
@@ -1411,7 +1415,7 @@ def test_invalid_topic_returns_readable_error(tmp_path):
 
 
 def test_phase_label_maps_internal_stage(tmp_path):
-    with TestClient(create_app(tmp_path / "state.sqlite")) as client:
+    with TestClient(workspace_app(tmp_path / "state.sqlite")) as client:
         store = client.app.state.service.store
         store.execute("INSERT INTO runs(id,status) VALUES ('run','interrupted')")
         store.execute("INSERT INTO events(run,stage,data) "
@@ -1422,7 +1426,7 @@ def test_phase_label_maps_internal_stage(tmp_path):
 
 
 def test_phase_label_maps_matrix_stage(tmp_path):
-    with TestClient(create_app(tmp_path / "state.sqlite")) as client:
+    with TestClient(workspace_app(tmp_path / "state.sqlite")) as client:
         store = client.app.state.service.store
         store.execute("INSERT INTO runs(id,status) VALUES ('run','interrupted')")
         store.execute("INSERT INTO events(run,stage,data) "
@@ -1433,7 +1437,7 @@ def test_phase_label_maps_matrix_stage(tmp_path):
 
 
 def test_matrix_endpoint_returns_null_and_payload(tmp_path):
-    with TestClient(create_app(tmp_path / "state.sqlite")) as client:
+    with TestClient(workspace_app(tmp_path / "state.sqlite")) as client:
         config = topic().model_dump(mode="json")
         record = client.post("/api/topics", json=config).json()
         store = client.app.state.service.store
@@ -1448,10 +1452,10 @@ def test_matrix_endpoint_returns_null_and_payload(tmp_path):
 
 
 def test_index_html_has_table_parser():
-    html = Path("src/paperwatch/index.html").read_text(encoding="utf-8")
+    html = Path("frontend/app.js").read_text(encoding="utf-8")
     assert "function splitRow" in html
     assert "TABLE_SEP" in html
-    assert ".table-wrap" in html
+    assert ".table-wrap" in Path("frontend/style.css").read_text(encoding="utf-8")
 
 
 def test_empty_categories_means_all_arxiv(tmp_path, monkeypatch):
@@ -1544,7 +1548,7 @@ def test_draft_endpoint_accepts_background(tmp_path, monkeypatch):
                         classmethod(lambda cls: Model("https://example.org", "m", "k",
                                                       Decimal(0), Decimal(0))))
     monkeypatch.setattr("paperwatch.tools.Gateway.ask", fake_ask)
-    with TestClient(create_app(tmp_path / "state.sqlite")) as client:
+    with TestClient(workspace_app(tmp_path / "state.sqlite")) as client:
         response = client.post("/api/topics/draft",
                                json={"intent": "explore", "background": "context",
                                      "budget": "0.10"})
@@ -1553,7 +1557,7 @@ def test_draft_endpoint_accepts_background(tmp_path, monkeypatch):
 
 
 def test_library_survives_scope_change(tmp_path):
-    with TestClient(create_app(tmp_path / "state.sqlite")) as client:
+    with TestClient(workspace_app(tmp_path / "state.sqlite")) as client:
         config = topic()
         record = client.post("/api/topics", json=config.model_dump(mode="json")).json()
         store = client.app.state.service.store
@@ -1889,7 +1893,7 @@ def test_matrix_cancelled_build_returns_none(tmp_path):
 
 
 def test_rq_change_returns_warning(tmp_path):
-    with TestClient(create_app(tmp_path / "state.sqlite")) as client:
+    with TestClient(workspace_app(tmp_path / "state.sqlite")) as client:
         config = topic().model_dump(mode="json")
         record = client.post("/api/topics", json=config).json()
         endpoint = f"/api/topics/{record['topic_id']}"
@@ -1908,7 +1912,7 @@ def test_rq_change_returns_warning(tmp_path):
 
 
 def test_library_search_and_sort(tmp_path):
-    with TestClient(create_app(tmp_path / "state.sqlite")) as client:
+    with TestClient(workspace_app(tmp_path / "state.sqlite")) as client:
         config = topic()
         record = client.post("/api/topics", json=config.model_dump(mode="json")).json()
         store = client.app.state.service.store
@@ -1948,7 +1952,7 @@ def test_library_search_and_sort(tmp_path):
 
 
 def test_library_returns_reading_and_search_matches_card(tmp_path):
-    with TestClient(create_app(tmp_path / "state.sqlite")) as client:
+    with TestClient(workspace_app(tmp_path / "state.sqlite")) as client:
         config = topic()
         record = client.post("/api/topics", json=config.model_dump(mode="json")).json()
         store = client.app.state.service.store
@@ -1977,7 +1981,7 @@ def test_library_returns_reading_and_search_matches_card(tmp_path):
 
 
 def test_deferred_queue_lists_items(tmp_path):
-    with TestClient(create_app(tmp_path / "state.sqlite")) as client:
+    with TestClient(workspace_app(tmp_path / "state.sqlite")) as client:
         config = topic()
         record = client.post("/api/topics", json=config.model_dump(mode="json")).json()
         store = client.app.state.service.store
@@ -2004,7 +2008,7 @@ def test_deferred_queue_lists_items(tmp_path):
 
 
 def test_estimate_uses_recent_runs(tmp_path):
-    with TestClient(create_app(tmp_path / "state.sqlite")) as client:
+    with TestClient(workspace_app(tmp_path / "state.sqlite")) as client:
         config = topic()
         record = client.post("/api/topics", json=config.model_dump(mode="json")).json()
         store = client.app.state.service.store
@@ -2055,7 +2059,7 @@ def test_migration_backfills_item_meta(tmp_path):
                       "WHERE run='r' AND version='2401.99999v1'")
     assert meta[0]["decision"] == "include" and meta[0]["priority"] == "high"
     assert meta[0]["question_key"] == question_key(question)
-    assert store.rows("PRAGMA user_version")[0]["user_version"] == 6
+    assert store.rows("PRAGMA user_version")[0]["user_version"] == 8
 
 
 def test_store_item_writes_meta(tmp_path):
@@ -2137,7 +2141,7 @@ def test_item_reading_migration_backfills_and_is_idempotent(tmp_path):
     assert row["level"] == "fulltext" and row["verified"] == 1
     assert row["method"] == "Rank pooled successors"
     assert row["question_key"] == question_key(question)
-    assert store.rows("PRAGMA user_version")[0]["user_version"] == 6
+    assert store.rows("PRAGMA user_version")[0]["user_version"] == 8
     assert len(Store(path).rows("SELECT 1 FROM item_reading")) == 1
 
 
@@ -2172,7 +2176,7 @@ def test_run_matrix_roundtrip_reopen_and_delete(tmp_path):
     store.save_matrix("run", "q", matrix)
     assert store.matrix("run") == matrix
     assert Store(tmp_path / "state.sqlite").matrix("run") == matrix
-    assert store.rows("PRAGMA user_version")[0]["user_version"] == 6
+    assert store.rows("PRAGMA user_version")[0]["user_version"] == 8
     store.delete_run("run")
     assert store.matrix("run") is None
 
@@ -2615,7 +2619,7 @@ def test_evaluate_matrix_metrics_and_reader_agreement(tmp_path):
 
 
 def test_history_endpoint_lists_runs(tmp_path):
-    with TestClient(create_app(tmp_path / "state.sqlite")) as client:
+    with TestClient(workspace_app(tmp_path / "state.sqlite")) as client:
         config = topic().model_dump(mode="json")
         record = client.post("/api/topics", json=config).json()
         store = client.app.state.service.store
@@ -2649,7 +2653,7 @@ def test_continue_pins_historical_revision(tmp_path, monkeypatch):
         return {}, {}, [], {}
 
     monkeypatch.setattr("paperwatch.application.discover", discover)
-    with TestClient(create_app(tmp_path / "state.sqlite")) as client:
+    with TestClient(workspace_app(tmp_path / "state.sqlite")) as client:
         config = topic().model_copy(update={"seeds": []}).model_dump(mode="json")
         record = client.post("/api/topics", json=config).json()
         store = client.app.state.service.store
@@ -2671,7 +2675,7 @@ def test_continue_pins_historical_revision(tmp_path, monkeypatch):
 
 
 def test_delete_run_and_topic_cascade(tmp_path):
-    with TestClient(create_app(tmp_path / "state.sqlite")) as client:
+    with TestClient(workspace_app(tmp_path / "state.sqlite")) as client:
         config = topic().model_dump(mode="json")
         record = client.post("/api/topics", json=config).json()
         store = client.app.state.service.store
@@ -2786,7 +2790,7 @@ def test_migration_v4_backfills_deferred_and_is_idempotent(tmp_path):
     store.execute("DELETE FROM backlog")
     store.execute("PRAGMA user_version=3")
     reopened = Store(tmp_path / "state.sqlite")
-    assert reopened.rows("PRAGMA user_version")[0]["user_version"] == 6
+    assert reopened.rows("PRAGMA user_version")[0]["user_version"] == 8
     survey = question_key(questions)
     rows = reopened.rows("SELECT paper_key,state,origin,attempts FROM backlog "
                          "WHERE question_key=?", (survey,))
@@ -2812,7 +2816,7 @@ def test_migration_v4_adds_cycle_column_to_old_runs(tmp_path):
     store = Store(path)
     columns = {row["name"] for row in store.rows("PRAGMA table_info(runs)")}
     assert "cycle" in columns
-    assert store.rows("PRAGMA user_version")[0]["user_version"] == 6
+    assert store.rows("PRAGMA user_version")[0]["user_version"] == 8
 
 
 def test_cycle_lifecycle_and_spend(tmp_path):
@@ -3157,7 +3161,7 @@ def test_digest_counts_and_anomalies(tmp_path):
 
 
 def test_digest_backlog_endpoint_and_phase_label(tmp_path):
-    with TestClient(create_app(tmp_path / "state.sqlite")) as client:
+    with TestClient(workspace_app(tmp_path / "state.sqlite")) as client:
         config = topic()
         record = client.post("/api/topics", json=config.model_dump(mode="json")).json()
         store = client.app.state.service.store
@@ -3180,7 +3184,7 @@ def test_digest_backlog_endpoint_and_phase_label(tmp_path):
 
 
 def test_delete_run_refuses_open_cycle(tmp_path):
-    with TestClient(create_app(tmp_path / "state.sqlite")) as client:
+    with TestClient(workspace_app(tmp_path / "state.sqlite")) as client:
         config = topic()
         record = client.post("/api/topics", json=config.model_dump(mode="json")).json()
         store = client.app.state.service.store
@@ -3650,7 +3654,7 @@ def test_query_yield_attribution_and_delete(tmp_path):
 
 
 def test_run_plan_roundtrip_api_and_brief(tmp_path):
-    with TestClient(create_app(tmp_path / "state.sqlite")) as client:
+    with TestClient(workspace_app(tmp_path / "state.sqlite")) as client:
         config = topic()
         record = client.post("/api/topics", json=config.model_dump(mode="json")).json()
         store = client.app.state.service.store
@@ -4219,7 +4223,7 @@ def test_timeline_shows_progression(tmp_path):
 
 
 def test_state_tasks_corrections_endpoints_and_brief(tmp_path):
-    with TestClient(create_app(tmp_path / "state.sqlite")) as client:
+    with TestClient(workspace_app(tmp_path / "state.sqlite")) as client:
         config = topic()
         record = client.post("/api/topics", json=config.model_dump(mode="json")).json()
         store = client.app.state.service.store
@@ -4254,7 +4258,7 @@ def test_brief_without_state_has_no_new_sections(tmp_path):
 
 
 def test_review_note_writes_note(tmp_path):
-    with TestClient(create_app(tmp_path / "state.sqlite")) as client:
+    with TestClient(workspace_app(tmp_path / "state.sqlite")) as client:
         config = topic()
         record = client.post("/api/topics", json=config.model_dump(mode="json")).json()
         store = client.app.state.service.store

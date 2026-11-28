@@ -148,18 +148,22 @@ async def fetch_pages(gateway, paper):
     if pdf is None:
         pdf = await gateway.source(f"https://arxiv.org/pdf/{paper.version}", 20_000_000,
                                    {"application/pdf"}, "get_fulltext")
+    gateway.event("parse_pdf", status="started", version=paper.version)
+    return await extract_pages(pdf, Path(gateway.store.path).resolve().parent, min(30, gateway.remaining()))
+
+
+async def extract_pages(pdf, directory, timeout=30):
     if len(pdf) > 20_000_000:
         raise ToolError("PDF exceeds size limit")
     if not pdf.startswith(b"%PDF-"):
         raise ToolError("Invalid PDF signature")
-    with tempfile.TemporaryDirectory(dir=Path(gateway.store.path).resolve().parent) as temporary:
+    with tempfile.TemporaryDirectory(dir=directory) as temporary:
         source = Path(temporary) / "source.pdf"
         result = Path(temporary) / "pages.json"
         source.write_bytes(pdf)
         # The parser receives no provider credentials.
         env = {key: os.environ[key] for key in ("SYSTEMROOT", "WINDIR", "PATH", "TEMP", "TMP")
                if key in os.environ}
-        gateway.event("parse_pdf", status="started", version=paper.version)
         with open(os.devnull, "wb") as discard:
             spawn = asyncio.create_task(asyncio.create_subprocess_exec(
                 sys.executable, str(Path(__file__).with_name("pdf_worker.py")), str(source),
@@ -173,7 +177,7 @@ async def fetch_pages(gateway, paper):
                 await process.wait()
                 raise
             try:
-                async with asyncio.timeout(min(30, gateway.remaining())):
+                async with asyncio.timeout(timeout):
                     if await process.wait() != 0:
                         raise ToolError("PDF extraction failed")
             except TimeoutError:

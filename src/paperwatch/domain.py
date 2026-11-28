@@ -44,7 +44,13 @@ def validate_query_rqs(questions, queries):
             raise ValueError("Query must reference distinct configured RQ IDs")
 
 
+class Clarification(Schema):
+    question: Short
+    answer: Short
+
+
 class Topic(Schema):
+    clarifications: list[Clarification] = Field(default_factory=list, max_length=6)
     name: Short
     intent: Short
     background: Text = ""

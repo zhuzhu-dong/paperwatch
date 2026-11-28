@@ -1,0 +1,4 @@
+{"file": "09-preprint-page.html", "sha256": "473b98f52c81ce94efd16d4948e94bfb6a7544da9b7635bd3a6d080cb3b0d0de", "error": "Source URL denied"}
+{"file": "10-reading-list.json", "sha256": "2c2b777e2571a4370591dc5079ac37fcd0e51ad21ca29e36af35fa01f48a8b0d", "error": "Invalid operator fixture manifest"}
+{"file": "11-lecture-notes.md", "sha256": "812921360bd63af2186e720a15c150fde005851b7292ef9ad8d27f8baec710e2", "error": "Invalid Atom feed"}
+{"file": "12-seminar-recording.txt", "sha256": "15c1e335b5ebbe23057b40d96ca3c7704e47ecb0b7b11bf5e74c86c5d9150445", "error": "Invalid Atom feed"}

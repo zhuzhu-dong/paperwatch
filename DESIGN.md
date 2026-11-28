@@ -598,6 +598,8 @@ HumanReview 追加 confirm（认可阅读价值）、exclude（当前课题隐�
 
 首版原生 HTML/CSS/JS 三视图，服务端供数，页面禁止直连数据库。默认 localhost，校验 Host/Origin，采用会话 token 或 CSRF 防护。转义外部内容，Markdown 禁原始 HTML 和危险链接。
 
+前端源码位于根目录 `frontend/`。浏览器页面路由包括 `/login`、`/register`、`/home`、`/topics/new`、`/topics/{id}/edit`、`/library`、`/topics/{id}/library/papers`、`/topics/{id}/library/notes` 和 `/topics/{id}/monitor`（无课题时为 `/monitor`）。FastAPI 为这些路径提供同一页面入口。视图切换写入浏览器历史，前进、后退和刷新按 URL 恢复；未登录访问课题链接时，登录后返回目标页面。
+
 输入研究意图后展示配置草案，含研究模式、RQ、关注重点、判断依据、筛选规则及发现查询。可直接确认，无须逐项填写内部规则，也可在高级配置中完整编辑。
 
 确认配置、来源授权、监测范围及预算后才可启动。旧记录可浏览，RQ 变更后可重试指定论文，无映射编辑器。

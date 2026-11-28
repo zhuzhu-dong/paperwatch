@@ -4,7 +4,7 @@ import os
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
-from pathlib import Path
+from importlib.resources import files
 from typing import Literal
 from urllib.parse import urlsplit
 
@@ -12,10 +12,11 @@ import uvicorn
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, Response
 from pydantic import Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from . import account, documents, materials
 from .application import Application, Busy, brief
 from .application import estimate as queue_estimate
 from .domain import Schema, Short, Text, Topic, Version
@@ -132,16 +133,19 @@ def due_topics(store, now):
     return due
 
 
-def create_app(path=None):
+def create_app(path=None, *, require_login=True):
     @asynccontextmanager
     async def lifespan(app):
         store = Store(path or os.getenv("PAPERWATCH_DB", "data/paperwatch.sqlite3"))
+        account.initialize(store)
         app.state.service = Application(store)
 
         async def schedule():
             while True:
                 now = datetime.now(UTC)
                 for topic_id, revision, interval in due_topics(store, now):
+                    if store.rows("SELECT 1 FROM runs WHERE status='running'"):
+                        break
                     store.advance_schedule(topic_id, revision, interval, now)
                     try:
                         app.state.service.start(topic_id, "live")
@@ -171,6 +175,9 @@ def create_app(path=None):
                     or request.headers.get("sec-fetch-site") == "cross-site"
                     or request.headers.get("content-type", "").split(";")[0] != "application/json"):
                 return JSONResponse({"detail": "Same-origin JSON required"}, status_code=403)
+        if require_login and request.url.path.startswith("/api/") and not request.url.path.startswith("/api/account/"):
+            if not account.signed_in(store(), request.cookies.get("pw_session")):
+                return JSONResponse({"detail": "请先登录"}, status_code=401)
         result = await call_next(request)
         result.headers["X-Content-Type-Options"] = "nosniff"
         return result
@@ -210,9 +217,65 @@ def create_app(path=None):
             raise HTTPException(404, "运行不存在")
         return runs[0]
 
-    @app.get("/", response_class=HTMLResponse)
+    ui = files("paperwatch_frontend")
+
+    @app.get("/assets/{asset}", include_in_schema=False)
+    def frontend_asset(asset: Literal["app.js", "style.css"]):
+        mime = "text/javascript" if asset == "app.js" else "text/css"
+        return Response(ui.joinpath(asset).read_bytes(), media_type=mime)
+
+    @app.get("/", response_class=HTMLResponse, include_in_schema=False)
+    @app.get("/home", response_class=HTMLResponse, include_in_schema=False)
+    @app.get("/settings", response_class=HTMLResponse, include_in_schema=False)
+    @app.get("/login", response_class=HTMLResponse, include_in_schema=False)
+    @app.get("/register", response_class=HTMLResponse, include_in_schema=False)
+    @app.get("/topics/new", response_class=HTMLResponse, include_in_schema=False)
+    @app.get("/monitor", response_class=HTMLResponse, include_in_schema=False)
+    @app.get("/library", response_class=HTMLResponse, include_in_schema=False)
+    @app.get("/topics/{topic_id}/edit", response_class=HTMLResponse, include_in_schema=False)
+    @app.get("/topics/{topic_id}/monitor", response_class=HTMLResponse, include_in_schema=False)
+    @app.get("/topics/{topic_id}/library/{tab}", response_class=HTMLResponse, include_in_schema=False)
     def home():
-        return Path(__file__).with_name("index.html").read_text(encoding="utf-8")
+        return ui.joinpath("index.html").read_text(encoding="utf-8")
+
+    @app.get("/api/account/status")
+    def account_status(request: Request):
+        return {"registered": bool(store().rows("SELECT 1 FROM workspace_owner")),
+                "authenticated": not require_login or account.signed_in(store(), request.cookies.get("pw_session"))}
+
+    @app.get("/api/account/profile")
+    def profile(request: Request):
+        return account.manage_profile(store(), request.cookies.get("pw_session", ""))
+
+    @app.put("/api/account/profile")
+    def update_profile(request: Request, data: account.Profile):
+        return account.manage_profile(store(), request.cookies.get("pw_session", ""), update=data)
+
+    @app.put("/api/account/password")
+    def change_password(request: Request, data: account.PasswordChange):
+        account.change_password(store(), request.cookies.get("pw_session", ""), data)
+        return {"ok": True}
+
+    @app.delete("/api/account")
+    def delete_account(request: Request, data: account.DeleteAccount):
+        result = account.manage_profile(store(), request.cookies.get("pw_session", ""), deletion=data)
+        response = JSONResponse(result)
+        response.delete_cookie("pw_session")
+        return response
+
+    @app.post("/api/account/logout")
+    def logout(request: Request):
+        store().execute("DELETE FROM browser_sessions WHERE digest=?", (account.digest(request.cookies.get("pw_session", "")),))
+        response = JSONResponse({"ok": True})
+        response.delete_cookie("pw_session")
+        return response
+
+    @app.post("/api/account/{action}")
+    def login(action: Literal["register", "login"], credentials: account.Credentials):
+        token = account.authenticate(store(), credentials, action == "register")
+        response = JSONResponse({"ok": True})
+        response.set_cookie("pw_session", token, httponly=True, samesite="strict", max_age=86400)
+        return response
 
     @app.get("/api/topics")
     def topics():
@@ -223,7 +286,7 @@ def create_app(path=None):
                                     (row["topic"],))
             result.append({"topic_id": row["topic"], "revision_id": revision,
                            "config": topic.model_dump(mode="json"),
-                           "next_due": schedule[0]["next_due"] if schedule else None})
+                           "next_due": schedule[0]["next_due"] if topic.interval_minutes and schedule else None})
         return result
 
     @app.post("/api/topics/draft")
@@ -264,11 +327,51 @@ def create_app(path=None):
             raise HTTPException(404, "该课题下没有这篇论文的运行记录")
         return {"run_id": service().start(topic_id, "retry", input.version_id)}
 
+    @app.get("/api/topics/{topic_id}/documents")
+    def list_documents(topic_id: str):
+        get_topic(topic_id)
+        return store().rows("SELECT d.id,d.filename,d.created,s.kind FROM documents d LEFT JOIN document_sources s ON d.id=s.document WHERE d.topic=? ORDER BY d.rowid DESC", (topic_id,))
+
+    @app.post("/api/topics/{topic_id}/documents")
+    async def import_document(topic_id: str, payload: documents.ImportNote):
+        revision, topic = get_topic(topic_id)
+        return await documents.import_file(service(), topic_id, revision, topic, payload)
+
+    @app.post("/api/topics/{topic_id}/reading-list/preview")
+    def preview_reading(topic_id: str, payload: materials.ReadingList):
+        get_topic(topic_id)
+        return materials.reading_preview(payload.content)
+
+    @app.post("/api/topics/{topic_id}/reading-list")
+    def import_reading(topic_id: str, payload: materials.ReadingList):
+        get_topic(topic_id)
+        return materials.save_reading(store(), topic_id, payload, materials.reading_preview(payload.content))
+
+    @app.get("/api/topics/{topic_id}/documents/{document}/original")
+    def original_document(topic_id: str, document: str):
+        get_topic(topic_id)
+        rows = store().rows("SELECT original,filename FROM document_sources JOIN documents "
+                            "ON document=id WHERE topic=? AND id=? AND original IS NOT NULL", (topic_id, document))
+        if not rows:
+            raise HTTPException(404, "原件不存在")
+        from urllib.parse import quote
+        return Response(rows[0]["original"], media_type="application/octet-stream",
+                        headers={"Content-Disposition": "attachment; filename*=UTF-8''" + quote(rows[0]["filename"], safe="")})
+
+    @app.get("/api/topics/{topic_id}/documents/{document}")
+    def read_document(topic_id: str, document: str):
+        return documents.detail(store(), topic_id, document)
+
+    @app.post("/api/topics/{topic_id}/documents/{document}/analyses")
+    async def analyze_document(topic_id: str, document: str, payload: documents.Budget):
+        revision, topic = get_topic(topic_id)
+        return documents.submit(service(), topic_id, revision, topic, payload, document)
+
     @app.get("/api/topics/{topic_id}/runs")
     def runs(topic_id: str):
         get_topic(topic_id)
         return store().rows("SELECT id,status,mode,started,ended FROM runs "
-                            "WHERE topic=? ORDER BY rowid DESC LIMIT 50", (topic_id,))
+                            "WHERE topic=? AND mode!='document_analysis' ORDER BY rowid DESC LIMIT 50", (topic_id,))
 
     @app.get("/api/topics/{topic_id}/history")
     def history(topic_id: str, limit: int = 50, offset: int = 0):
@@ -276,7 +379,7 @@ def create_app(path=None):
         limit = max(1, min(limit, 200))
         offset = max(offset, 0)
         rows = store().rows("SELECT id,revision,mode,status,started,ended FROM runs "
-                            "WHERE topic=? ORDER BY rowid DESC", (topic_id,))
+                            "WHERE topic=? AND mode!='document_analysis' ORDER BY rowid DESC", (topic_id,))
         configs = {}
         items = []
         for row in rows[offset:offset + limit]:
@@ -600,7 +703,7 @@ def create_app(path=None):
         if input.action == "note" and input.note:
             store().add_note(topic_id, survey, None, "user", input.note)
         elif input.action in {"exclude", "restore"}:
-            latest = store().rows("SELECT id FROM runs WHERE topic=? ORDER BY rowid DESC "
+            latest = store().rows("SELECT id FROM runs WHERE topic=? AND mode != 'document_analysis' ORDER BY rowid DESC "
                                   "LIMIT 1", (topic_id,))
             store().add_correction(latest[0]["id"] if latest else "", topic_id, survey,
                                    input.version_id, "review", input.action,
