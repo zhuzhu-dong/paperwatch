@@ -16,7 +16,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, Res
 from pydantic import Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import account, documents, materials
+from . import account, documents, materials, meetings, qa
 from .application import Application, Busy, brief
 from .application import estimate as queue_estimate
 from .domain import Schema, Short, Text, Topic, Version
@@ -143,6 +143,7 @@ def create_app(path=None, *, require_login=True):
         async def schedule():
             while True:
                 now = datetime.now(UTC)
+                await asyncio.to_thread(meetings.deliver_due, store, now)
                 for topic_id, revision, interval in due_topics(store, now):
                     if store.rows("SELECT 1 FROM runs WHERE status='running'"):
                         break
@@ -371,7 +372,7 @@ def create_app(path=None, *, require_login=True):
     def runs(topic_id: str):
         get_topic(topic_id)
         return store().rows("SELECT id,status,mode,started,ended FROM runs "
-                            "WHERE topic=? AND mode!='document_analysis' ORDER BY rowid DESC LIMIT 50", (topic_id,))
+                            "WHERE topic=? AND mode NOT IN ('document_analysis','topic_qa') ORDER BY rowid DESC LIMIT 50", (topic_id,))
 
     @app.get("/api/topics/{topic_id}/history")
     def history(topic_id: str, limit: int = 50, offset: int = 0):
@@ -379,7 +380,7 @@ def create_app(path=None, *, require_login=True):
         limit = max(1, min(limit, 200))
         offset = max(offset, 0)
         rows = store().rows("SELECT id,revision,mode,status,started,ended FROM runs "
-                            "WHERE topic=? AND mode!='document_analysis' ORDER BY rowid DESC", (topic_id,))
+                            "WHERE topic=? AND mode NOT IN ('document_analysis','topic_qa') ORDER BY rowid DESC", (topic_id,))
         configs = {}
         items = []
         for row in rows[offset:offset + limit]:
@@ -498,6 +499,34 @@ def create_app(path=None, *, require_login=True):
         _, topic = get_topic(topic_id)
         survey = question_key(current_questions(topic))
         return {"tasks": store().tasks(topic_id, survey, state=state, limit=200)}
+
+    @app.post("/api/topics/{topic_id}/meeting-briefs")
+    def schedule_meeting(topic_id: str, payload: meetings.Schedule):
+        return meetings.schedule(store(), topic_id, payload, datetime.now(UTC))
+
+    @app.get("/api/topics/{topic_id}/meeting-briefs")
+    def meeting_briefs(topic_id: str):
+        get_topic(topic_id)
+        return meetings.editions(store(), topic_id)
+
+    @app.delete("/api/topics/{topic_id}/meeting-briefs/{identifier}", status_code=204)
+    def cancel_meeting(topic_id: str, identifier: str):
+        with store().transaction() as db:
+            deleted = db.execute("DELETE FROM meeting_briefs WHERE topic=? AND id=? AND delivered IS NULL",
+                                 (topic_id, identifier))
+            if not deleted.rowcount:
+                raise HTTPException(409, "该计划已交付或不存在")
+        return Response(status_code=204)
+
+    @app.post("/api/topics/{topic_id}/qa")
+    async def ask_question(topic_id: str, payload: qa.QuestionInput):
+        revision, topic = get_topic(topic_id)
+        return await qa.ask(store(), topic_id, revision, topic, payload)
+
+    @app.get("/api/topics/{topic_id}/qa")
+    def question_history(topic_id: str):
+        revision, _ = get_topic(topic_id)
+        return qa.history(store(), topic_id, revision)
 
     @app.get("/api/topics/{topic_id}/evidence/{evidence_id}")
     def evidence(topic_id: str, evidence_id: str):
@@ -703,7 +732,7 @@ def create_app(path=None, *, require_login=True):
         if input.action == "note" and input.note:
             store().add_note(topic_id, survey, None, "user", input.note)
         elif input.action in {"exclude", "restore"}:
-            latest = store().rows("SELECT id FROM runs WHERE topic=? AND mode != 'document_analysis' ORDER BY rowid DESC "
+            latest = store().rows("SELECT id FROM runs WHERE topic=? AND mode NOT IN ('document_analysis','topic_qa') ORDER BY rowid DESC "
                                   "LIMIT 1", (topic_id,))
             store().add_correction(latest[0]["id"] if latest else "", topic_id, survey,
                                    input.version_id, "review", input.action,

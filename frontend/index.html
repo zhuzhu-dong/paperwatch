@@ -24,7 +24,18 @@
 <div id="home"><header><h1>研究首页</h1></header><div class="banner"><h2>开始一个研究课题</h2><p>设定研究问题和预算，持续跟踪新论文。</p><button id="newTopic">＋ 创建课题</button><div><button id="example" type="button">从示例开始</button></div></div><h2>我的课题</h2><div id="topicCards"></div></div>
 <div id="collections" hidden><header><h1>资料库</h1></header><h2>选择课题</h2><div id="collectionCards"></div></div>
 <label id="topicPicker" hidden>当前课题<select id="topic"></select></label>
-<div id="libraryNav" hidden><header><h1 id="libraryName"></h1><button data-page="collections">切换课题</button></header><div class="tabs"><button id="papersTab">论文</button><button id="notesTab">导入资料</button></div></div>
+<div id="libraryNav" hidden><header><h1 id="libraryName"></h1><button data-page="collections">切换课题</button></header><div class="tabs"><button id="papersTab">论文</button><button id="notesTab">导入资料</button><button id="qaTab">课题问答</button><button id="meetingsTab">组会简报</button></div></div>
+<section id="meetingsPanel" hidden><h2>组会阅读简报</h2>
+<form id="meetingForm"><div class="grid"><label>交付时间（本地时间）<input id="meetingDue" type="datetime-local" required></label>
+<label>最多推荐篇数<input id="meetingMax" type="number" min="1" max="10" value="2" required></label></div>
+<p class="note">到点后从已完成核查的论文中选读。需要跟踪新论文时，可在课题配置中开启持续监测。</p>
+<button id="meetingSave" class="primary">安排交付</button></form>
+<p id="meetingStatus" role="status"></p><div id="meetingList"></div></section>
+<section id="qaPanel" hidden><h2>课题问答</h2>
+<form id="qaForm"><label>向已核查的论文提问<textarea id="qaQuestion" required maxlength="300" placeholder="哪篇论文最值得先读，依据是什么？"></textarea></label>
+<label>本次问答费用上限（美元）<input id="qaBudget" type="number" step="any" min="0.000001" max="2" value="0.03" required></label>
+<button class="primary" id="qaSubmit">提问</button></form><p id="qaStatus" role="status"></p>
+<div id="qaAnswers"></div></section>
 <section id="editor" hidden><h2 id="editorTitle">课题配置</h2>
 <label>课题名称 <input id="name" maxlength="300"></label>
 <label>研究意图（必填）<textarea id="intent" maxlength="300"></textarea></label>

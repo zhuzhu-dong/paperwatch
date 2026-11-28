@@ -21,6 +21,12 @@ PaperWatch 监测 arXiv 上与指定研究问题相关的论文。模型从摘�
 可将 `PAPERWATCH_FIXTURE_DIR` 指向操作员准备的目录。放入 `papers.json`，内容是包含 `version`、`title`、`abstract`、`updated` 和 `categories` 的论文记录数组。可提供对应的 `版本号.pdf`，旧式版本号中的斜杠改成下划线。缺少本地 PDF 时尝试从授权 arXiv 地址读取。此配置仅用于固定候选运行。
 从已保存的官方版本化 Atom 响应生成清单时，运行 `python -m paperwatch.evaluate manifest source.atom`，将输出保存为 UTF-8 的 `papers.json`。
 
+## 组会阅读简报
+
+从课题首页点「组会简报」，按浏览器本地时间设置一次交付和推荐上限（1–10 篇）。服务每 5 秒检查到期计划；关闭浏览器不影响交付，服务离线时错过的计划会在下次启动后补发。可取消尚未交付的计划。
+
+简报使用预约时的研究问题，以及截止前已结束的研究运行中核查并推荐的论文。优先选择高优先级和有全文定位的条目，展示研究问题、入选依据、引文及对应页码或摘要。自动排除种子基线、已排除论文和本课题往期已推荐的同一论文；没有合格条目时仍保存一期空简报。每期内容固定，交付本身不调用模型。需要自动检索新论文时，在课题配置中另行开启持续监测。
+
 ## 评估
 
 - 运行 `uv run --locked python -m paperwatch.evaluate pair fixtures/prm-topic.json`，取得同一 RQ、模型和论文版本的摘要组及完整组运行 ID。可以加 `--versions fixtures/prm-holdout.json` 切换候选版本。先冻结标注和 PDF 哈希，预算不足时按批次执行并汇总全部论文。

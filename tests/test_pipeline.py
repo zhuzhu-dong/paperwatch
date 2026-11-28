@@ -12,7 +12,7 @@ from paperwatch.discovery import discover, query_text, scan
 from paperwatch.domain import Expansion, Paper, Proposal, Query, ReadingCard, Relevance, RuleMatch, Topic, Triage, Verification
 from paperwatch.evidence import locate, normalize, search
 from paperwatch.research import compare, decide, investigate, metadata
-from paperwatch.storage import Store, dump, paper_key, question_key
+from paperwatch.storage import SCHEMA_VERSION, Store, dump, paper_key, question_key
 from paperwatch.tools import Gateway, Limit, ToolError
 from functools import partial
 from paperwatch.web import create_app, due_topics
@@ -2059,7 +2059,7 @@ def test_migration_backfills_item_meta(tmp_path):
                       "WHERE run='r' AND version='2401.99999v1'")
     assert meta[0]["decision"] == "include" and meta[0]["priority"] == "high"
     assert meta[0]["question_key"] == question_key(question)
-    assert store.rows("PRAGMA user_version")[0]["user_version"] == 8
+    assert store.rows("PRAGMA user_version")[0]["user_version"] == SCHEMA_VERSION
 
 
 def test_store_item_writes_meta(tmp_path):
@@ -2141,7 +2141,7 @@ def test_item_reading_migration_backfills_and_is_idempotent(tmp_path):
     assert row["level"] == "fulltext" and row["verified"] == 1
     assert row["method"] == "Rank pooled successors"
     assert row["question_key"] == question_key(question)
-    assert store.rows("PRAGMA user_version")[0]["user_version"] == 8
+    assert store.rows("PRAGMA user_version")[0]["user_version"] == SCHEMA_VERSION
     assert len(Store(path).rows("SELECT 1 FROM item_reading")) == 1
 
 
@@ -2176,7 +2176,7 @@ def test_run_matrix_roundtrip_reopen_and_delete(tmp_path):
     store.save_matrix("run", "q", matrix)
     assert store.matrix("run") == matrix
     assert Store(tmp_path / "state.sqlite").matrix("run") == matrix
-    assert store.rows("PRAGMA user_version")[0]["user_version"] == 8
+    assert store.rows("PRAGMA user_version")[0]["user_version"] == SCHEMA_VERSION
     store.delete_run("run")
     assert store.matrix("run") is None
 
@@ -2790,7 +2790,7 @@ def test_migration_v4_backfills_deferred_and_is_idempotent(tmp_path):
     store.execute("DELETE FROM backlog")
     store.execute("PRAGMA user_version=3")
     reopened = Store(tmp_path / "state.sqlite")
-    assert reopened.rows("PRAGMA user_version")[0]["user_version"] == 8
+    assert reopened.rows("PRAGMA user_version")[0]["user_version"] == SCHEMA_VERSION
     survey = question_key(questions)
     rows = reopened.rows("SELECT paper_key,state,origin,attempts FROM backlog "
                          "WHERE question_key=?", (survey,))
@@ -2816,7 +2816,7 @@ def test_migration_v4_adds_cycle_column_to_old_runs(tmp_path):
     store = Store(path)
     columns = {row["name"] for row in store.rows("PRAGMA table_info(runs)")}
     assert "cycle" in columns
-    assert store.rows("PRAGMA user_version")[0]["user_version"] == 8
+    assert store.rows("PRAGMA user_version")[0]["user_version"] == SCHEMA_VERSION
 
 
 def test_cycle_lifecycle_and_spend(tmp_path):

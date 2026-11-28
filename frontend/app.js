@@ -256,6 +256,8 @@ async function viewNote(){
  }
 }
 async function changeTopic(){
+ clearTimeout(meetingTimer);meetingToken++;$("meetingForm").reset();$("meetingList").replaceChildren();$("meetingStatus").textContent="";
+ $("qaForm").reset();$("qaAnswers").replaceChildren();$("qaStatus").textContent="";
  topic=topics.find(t=>t.topic_id===$("topic").value)||null;
  confirmations=topic?.config.pending_confirmations||[];draftMeta="";
  config(topic?.config||blank);
@@ -726,6 +728,7 @@ function pagePath(view){
  return view==="collections"?"/library":"/home";
 }
 function navigate(view,write=true){
+ clearTimeout(meetingTimer);meetingToken++;
  if(write && location.pathname!==pagePath(view))history.pushState(null,"",pagePath(view));
  screenName=view;closeAccountMenu();
  if(view==="settings")renderProfile();
@@ -735,6 +738,10 @@ function navigate(view,write=true){
  $("editorTitle").textContent=topic?"修改课题配置":"创建课题";
  $("paperPanel").hidden=view!=="collection"||libraryTab!=="papers";
  $("notesSection").hidden=view!=="collection"||libraryTab!=="notes";
+ $("qaPanel").hidden=view!=="collection"||libraryTab!=="qa";
+ $("meetingsPanel").hidden=view!=="collection"||libraryTab!=="meetings";
+ $("meetingsTab").classList.toggle("active",libraryTab==="meetings");
+ $("qaTab").classList.toggle("active",libraryTab==="qa");
  $("notesTab").classList.toggle("active",libraryTab==="notes");
  $("papersTab").classList.toggle("active",libraryTab==="papers");
  document.querySelectorAll("aside [data-page]").forEach(b=>b.classList.toggle("active",b.dataset.page===({collection:"collections",editor:"home"}[view]||view)));
@@ -743,7 +750,7 @@ function navigate(view,write=true){
 }
 async function openTopic(id,view,tab="papers",write=true){
  $("topic").value=id;await changeTopic();libraryTab=tab;navigate(view,write);
- if(view==="collection"){if(tab==="notes")await resetNotes();else await loadLibrary(true)}
+ if(view==="collection"){if(tab==="notes")await resetNotes();else if(tab==="qa")await loadQA();else if(tab==="meetings")await loadMeetings();else await loadLibrary(true)}
  if(view==="monitor"&&$("runs").options.length>1){selectRun($("runs").options[1].value);$("runs").value=run;await refresh()}
 }
 function drawCards(){
@@ -759,6 +766,8 @@ function drawCards(){
    if(view==="home"){
     actions.className="topic-actions";
     action("查看运行",()=>openTopic(t.topic_id,"monitor"),"primary");
+    action("组会简报",()=>openTopic(t.topic_id,"collection","meetings"));
+    action("课题问答",()=>openTopic(t.topic_id,"collection","qa"));
     action("导入资料",async()=>{await openTopic(t.topic_id,"collection","notes");$("noteFile").focus()});
     action("修改配置",()=>openTopic(t.topic_id,"editor"));
     const more=el("details","topic-more"),toggle=el("summary",null,"⋯");
@@ -779,6 +788,116 @@ $("newTopic").onclick=handle(()=>openTopic("","editor"));
 $("topic").onchange=handle(()=>openTopic($("topic").value,"monitor"));
 $("papersTab").onclick=handle(async()=>{libraryTab="papers";navigate("collection");await loadLibrary(true)});
 $("notesTab").onclick=handle(async()=>{libraryTab="notes";navigate("collection");await resetNotes()});
+$("qaTab").onclick=handle(async()=>{libraryTab="qa";navigate("collection");await loadQA()});
+$("meetingsTab").onclick=handle(async()=>{libraryTab="meetings";navigate("collection");await loadMeetings()});
+
+let meetingTimer,meetingToken=0;
+function meetingCard(issue){
+ const card=el("article","card"),due=new Date(issue.due).toLocaleString();
+ card.append(el("h3",null,due+" · "+(issue.delivered?"已交付":"待交付")));
+ if(!issue.delivered){
+  card.append(el("p",null,"最多推荐 "+issue.max_papers+" 篇"));
+  const cancel=el("button",null,"取消计划"),id=topic.topic_id;
+  cancel.onclick=handle(async()=>{
+   await api("/api/topics/"+id+"/meeting-briefs/"+issue.id,"DELETE",{});
+   if(topic?.topic_id===id&&!$("meetingsPanel").hidden)await loadMeetings();
+  });
+  card.append(cancel);return card;
+ }
+ card.append(el("p",null,issue.content.summary+" 生成于 "+new Date(issue.delivered).toLocaleString()));
+ for(const p of issue.content.papers){
+  card.append(el("h4",null,p.title),el("p",null,"研究问题 · "+p.questions.join(" / ")),
+   el("p",null,"入选依据 · "+p.reason));
+  card.append(arxivLink(p.version,p.page_index,p.page_index==null?"先读摘要":"先读第 "+(p.page_index+1)+" 页"));
+  const details=el("details");details.append(el("summary",null,"查看原文摘录"),el("blockquote",null,p.quote));card.append(details);
+ }
+ return card;
+}
+async function loadMeetings(){
+ const id=topic?.topic_id,token=++meetingToken;
+ clearTimeout(meetingTimer);
+ if(!id)return;
+ try{
+  const issues=await api("/api/topics/"+id+"/meeting-briefs");
+  if(token!==meetingToken)return;
+  $("meetingList").replaceChildren(...issues.map(meetingCard));
+  if(!issues.length)$("meetingList").append(el("p","note","尚未安排组会简报。"));
+  const pending=issues.filter(i=>!i.delivered);
+  if(pending.length){
+   const delay=Math.min(...pending.map(i=>new Date(i.due).getTime()-Date.now()));
+   meetingTimer=setTimeout(loadMeetings,Math.max(3000,Math.min(delay,3600000)));
+  }
+ }catch(error){
+  if(token!==meetingToken)return;
+  $("meetingStatus").textContent=error.message;
+  meetingTimer=setTimeout(loadMeetings,10000);
+ }
+}
+$("meetingForm").onsubmit=async event=>{
+ event.preventDefault();const id=topic?.topic_id;
+ if(!id)return;
+ $("meetingSave").disabled=true;
+ try{
+  await api("/api/topics/"+id+"/meeting-briefs","POST",{
+   due:new Date($("meetingDue").value).toISOString(),max_papers:Number($("meetingMax").value)});
+  if(topic?.topic_id===id&&!$("meetingsPanel").hidden){
+   $("meetingStatus").textContent="已安排交付。";await loadMeetings();
+  }
+ }catch(error){if(topic?.topic_id===id)$("meetingStatus").textContent=error.message}
+ finally{$("meetingSave").disabled=false}
+};
+
+const pendingQA=new Set();
+let qaLoad=0;
+function renderQA(entry){
+ const card=el("article","card"),answer=entry.answer;
+ card.append(el("h3",null,entry.question));
+ if(!answer){
+  const states={running:"正在作答",error:"作答失败",cancelled:"已取消",interrupted:"运行中断"};
+  card.append(el("p",null,entry.error||states[entry.status]||entry.status));
+  return card;
+ }
+ card.append(el("strong",null,{answered:"有证据支持",conflict:"论文结论有分歧",insufficient:"证据不足"}[answer.status]));
+ for(const point of answer.points){
+  card.append(el("p",null,point.text));
+  for(const source of point.citations){
+   const details=el("details"),page=source.page?"第 "+source.page+" 页":source.field==="title"?"标题":"摘要";
+   details.append(el("summary",null,source.title+" · "+page),el("blockquote",null,source.quote));
+   const link=el("a",null,"打开论文原文");
+   link.href=source.source_url;link.target="_blank";link.rel="noopener noreferrer";
+   details.append(link);card.append(details);
+  }
+ }
+ if(answer.gap)card.append(el("p",null,answer.gap));
+ card.append(el("small",null,"模型请求 "+entry.requests+" 次 · 估算费用 $"+entry.cost));
+ return card;
+}
+async function loadQA(){
+ const id=topic?.topic_id,seq=++qaLoad;
+ if(!id)return;
+ $("qaSubmit").disabled=pendingQA.has(id);
+ const entries=await api("/api/topics/"+id+"/qa");
+ if(seq!==qaLoad||topic?.topic_id!==id)return;
+ $("qaAnswers").replaceChildren(...entries.map(renderQA));
+ if(!entries.length)$("qaAnswers").append(el("p","note","当前课题配置还没有问答记录。"));
+}
+$("qaForm").onsubmit=async event=>{
+ event.preventDefault();
+ const id=topic?.topic_id,question=$("qaQuestion").value.trim();
+ if(!id||!question||pendingQA.has(id))return;
+ pendingQA.add(id);$("qaSubmit").disabled=true;$("qaStatus").textContent="正在检索论文并核对引用…";
+ try{
+  await api("/api/topics/"+id+"/qa","POST",{question,budget:$("qaBudget").value});
+  if(topic?.topic_id===id){$("qaQuestion").value="";$("qaStatus").textContent="问答已保存。"}
+ }catch(error){if(topic?.topic_id===id)$("qaStatus").textContent=error.message}
+ finally{
+  pendingQA.delete(id);
+  if(topic?.topic_id===id){
+   $("qaSubmit").disabled=false;
+   try{await loadQA()}catch(error){$("qaStatus").textContent=error.message}
+  }
+ }
+};
 function reviewAndStart(data){
  const root=$("reviewItems");root.replaceChildren(el("p",null,data.name));
  for(const q of data.questions)root.append(el("p",null,q.rq_id+" · "+q.text));
@@ -860,7 +979,7 @@ function accountMode(register,write=true){
 }
 $("loginTab").onclick=()=>accountMode(false);$("registerTab").onclick=()=>accountMode(true);
 async function restorePage(){
- const path=location.pathname, match=path.match(/^\/topics\/([^/]+)\/(edit|monitor|library\/(papers|notes))$/);
+ const path=location.pathname, match=path.match(/^\/topics\/([^/]+)\/(edit|monitor|library\/(papers|notes|qa|meetings))$/);
  if(match&&topics.some(t=>t.topic_id===match[1])){
   await openTopic(match[1],match[2]==="edit"?"editor":match[2]==="monitor"?"monitor":"collection",match[3]||"papers",false);return;
  }

@@ -9,7 +9,7 @@ from uuid import uuid4
 
 from .domain import READING_FIELDS, READING_VERSION, Topic
 
-SCHEMA_VERSION = 8
+SCHEMA_VERSION = 9
 
 
 def dump(value):
@@ -305,6 +305,13 @@ class Store:
         if version < 8:
             db.execute("CREATE TABLE IF NOT EXISTS document_sources(document TEXT PRIMARY KEY REFERENCES documents(id) "
                        "ON DELETE CASCADE, kind TEXT NOT NULL, original BLOB, arxiv TEXT)")
+        if version < 9:
+            db.execute("""CREATE TABLE IF NOT EXISTS meeting_briefs(
+                id TEXT PRIMARY KEY, topic TEXT NOT NULL,
+                revision TEXT NOT NULL REFERENCES revisions(id) ON DELETE CASCADE,
+                due TEXT NOT NULL, max_papers INTEGER NOT NULL, delivered TEXT, content TEXT,
+                UNIQUE(topic,due))""")
+            db.execute("CREATE INDEX IF NOT EXISTS meeting_briefs_due ON meeting_briefs(due) WHERE delivered IS NULL")
         db.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
 
     @contextmanager
@@ -712,7 +719,7 @@ class Store:
     def digest(self, topic_id, survey_key, since, until):
         """Aggregate one reporting window for a survey."""
         window = []
-        for row in self.rows("SELECT id,status,started FROM runs WHERE topic=? AND mode != 'document_analysis'", (topic_id,)):
+        for row in self.rows("SELECT id,status,started FROM runs WHERE topic=? AND mode NOT IN ('document_analysis','topic_qa')", (topic_id,)):
             started = parse_time(row["started"])
             if started is not None and since <= started < until:
                 window.append(row)
@@ -1356,7 +1363,7 @@ class Store:
                 break
         return list(latest.values())
 
-    def history(self, topic_id, topic):
+    def verified_results(self, topic_id, topic, *, ended_by=None):
         # A paper version contributes the latest successful verification only.
         # The survey is identified by the full question set; item_meta lets SQL
         # drop rows from other surveys before any blob is parsed. Rows without
@@ -1368,8 +1375,9 @@ class Store:
             LEFT JOIN item_meta m ON m.run=i.run AND m.version=i.version
             WHERE r.topic=? AND i.status='verified'
               AND (m.question_key=? OR m.question_key IS NULL)
+              AND (? IS NULL OR (r.status IN ('completed','partial') AND julianday(r.ended)<=julianday(?)))
             ORDER BY i.rowid DESC
-        """, (topic_id, question_key(questions)))
+        """, (topic_id, question_key(questions), ended_by, ended_by))
         blocked, excluded = self._exclusions(topic_id, topic)
         latest = {}
         for row in rows:
@@ -1377,11 +1385,16 @@ class Store:
             if row["meta_key"] is None and result.get("questions") != questions:
                 continue
             latest.setdefault(row["version"], result)
-        history = []
-        seen = set()
         for version, result in latest.items():
             if paper_key(version) in excluded or blocked.get(paper_key(version)) == "exclude":
                 continue
+            yield version, result
+
+    def history(self, topic_id, topic):
+        questions = current_questions(topic)
+        history = []
+        seen = set()
+        for version, result in self.verified_results(topic_id, topic):
             for fact in result.get("facts", []):
                 for rq_id in fact.get("rq_ids", []):
                     if rq_id not in questions:

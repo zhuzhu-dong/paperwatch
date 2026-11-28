@@ -32,6 +32,8 @@ class Application:
             topic = self.store.revision(topic_id, revision)
         active = self.store.rows("SELECT id,topic,mode FROM runs WHERE status='running'")
         if active:
+            if active[0]["mode"] == "topic_qa":
+                raise Busy("课题问答进行中")
             if active[0]["mode"] == "document_analysis":
                 raise Busy("笔记分析进行中")
             if active[0]["topic"] != topic_id:
