@@ -19,9 +19,9 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from . import account, contract, documents, materials, meetings, qa
 from .application import Application, Busy, brief
 from .application import estimate as queue_estimate
-from .domain import Schema, Short, Text, Topic, Version
+from .domain import Schema, Short, Text, Topic, TopicDraft, Version
 from .storage import Store, current_questions, dump, new_id, paper_key, question_key
-from .tools import ToolError
+from .tools import Malformed, ToolError
 
 
 class Trigger(Schema):
@@ -143,6 +143,7 @@ def create_app(path=None, *, require_login=True):
         async def schedule():
             while True:
                 now = datetime.now(UTC)
+                documents.dispatch_pending(app.state.service)
                 await asyncio.to_thread(meetings.deliver_due, store, now)
                 for topic_id, revision, interval in due_topics(store, now):
                     if store.rows("SELECT 1 FROM runs WHERE status='running'"):
@@ -223,7 +224,7 @@ def create_app(path=None, *, require_login=True):
     @app.get("/assets/{asset}", include_in_schema=False)
     def frontend_asset(asset: Literal["app.js", "style.css"]):
         mime = "text/javascript" if asset == "app.js" else "text/css"
-        return Response(ui.joinpath(asset).read_bytes(), media_type=mime)
+        return Response(ui.joinpath("dist/app.js" if asset=="app.js" else asset).read_bytes(), media_type=mime)
 
     @app.get("/", response_class=HTMLResponse, include_in_schema=False)
     @app.get("/home", response_class=HTMLResponse, include_in_schema=False)
@@ -233,6 +234,7 @@ def create_app(path=None, *, require_login=True):
     @app.get("/topics/new", response_class=HTMLResponse, include_in_schema=False)
     @app.get("/monitor", response_class=HTMLResponse, include_in_schema=False)
     @app.get("/library", response_class=HTMLResponse, include_in_schema=False)
+    @app.get("/topics/{topic_id}/overview", response_class=HTMLResponse, include_in_schema=False)
     @app.get("/topics/{topic_id}/edit", response_class=HTMLResponse, include_in_schema=False)
     @app.get("/topics/{topic_id}/monitor", response_class=HTMLResponse, include_in_schema=False)
     @app.get("/topics/{topic_id}/library/{tab}", response_class=HTMLResponse, include_in_schema=False)
@@ -281,7 +283,7 @@ def create_app(path=None, *, require_login=True):
     @app.get("/api/topics")
     def topics():
         result = []
-        for row in store().rows("SELECT topic FROM revisions GROUP BY topic"):
+        for row in store().rows("SELECT topic FROM revisions GROUP BY topic ORDER BY MIN(rowid) DESC"):
             revision, topic = get_topic(row["topic"])
             schedule = store().rows("SELECT next_due FROM schedule WHERE topic=?",
                                     (row["topic"],))
@@ -292,7 +294,15 @@ def create_app(path=None, *, require_login=True):
 
     @app.post("/api/topics/draft")
     async def draft(input: Draft):
-        result, meta = await service().draft(input.intent, input.budget, input.background)
+        try:
+            result, meta = await service().draft(input.intent, input.budget, input.background)
+        except Malformed as exc:
+            fields = sorted({error["loc"][0] for error in exc.errors if error.get("loc")
+                             and error["loc"][0] in TopicDraft.model_fields})
+            detail = "模型生成的课题草案未通过格式校验"
+            if fields:
+                detail += "（" + "、".join(fields) + "）"
+            raise HTTPException(503, detail + "。请重新生成草案，或在高级配置中填写后检查配置。") from exc
         return {"draft": result.model_dump(mode="json"), **meta}
 
     @app.post("/api/topics", status_code=201)
@@ -340,7 +350,14 @@ def create_app(path=None, *, require_login=True):
     @app.get("/api/topics/{topic_id}/documents")
     def list_documents(topic_id: str):
         get_topic(topic_id)
-        return store().rows("SELECT d.id,d.filename,d.created,s.kind FROM documents d LEFT JOIN document_sources s ON d.id=s.document WHERE d.topic=? ORDER BY d.rowid DESC", (topic_id,))
+        return store().rows("""
+            SELECT d.id,d.filename,d.created,s.kind,r.status,
+                   json_extract(a.result,'$.summary[0].text') summary,
+                   json_extract(a.result,'$.review.decision') decision,
+                   EXISTS(SELECT 1 FROM document_queue q WHERE q.document=d.id) queued
+            FROM documents d LEFT JOIN document_sources s ON s.document=d.id
+            LEFT JOIN document_analyses a ON a.rowid=(SELECT max(x.rowid) FROM document_analyses x WHERE x.document=d.id)
+            LEFT JOIN runs r ON r.id=a.run WHERE d.topic=? ORDER BY d.rowid DESC""", (topic_id,))
 
     @app.post("/api/topics/{topic_id}/documents")
     async def import_document(topic_id: str, payload: documents.ImportNote):
@@ -354,8 +371,10 @@ def create_app(path=None, *, require_login=True):
 
     @app.post("/api/topics/{topic_id}/reading-list")
     def import_reading(topic_id: str, payload: materials.ReadingList):
-        get_topic(topic_id)
-        return materials.save_reading(store(), topic_id, payload, materials.reading_preview(payload.content))
+        revision, topic = get_topic(topic_id)
+        if payload.budget and payload.budget > topic.max_cost:
+            raise HTTPException(422, "批次预算超过课题上限")
+        return materials.save_reading(store(), topic_id, payload, materials.reading_preview(payload.content), revision)
 
     @app.get("/api/topics/{topic_id}/documents/{document}/original")
     def original_document(topic_id: str, document: str):
@@ -371,6 +390,20 @@ def create_app(path=None, *, require_login=True):
     @app.get("/api/topics/{topic_id}/documents/{document}")
     def read_document(topic_id: str, document: str):
         return documents.detail(store(), topic_id, document)
+
+    @app.delete("/api/topics/{topic_id}/documents/{document}", status_code=204)
+    async def delete_document(topic_id: str, document: str):
+        get_topic(topic_id)
+        with store().transaction() as db:
+            db.execute("BEGIN IMMEDIATE")
+            active = db.execute("SELECT 1 FROM document_analyses a JOIN runs r ON a.run=r.id "
+                                "WHERE a.document=? AND r.topic=? AND r.status='running'",
+                                (document, topic_id)).fetchone()
+            if active:
+                raise HTTPException(409, "资料正在分析，请先停止分析或等待完成后再删除")
+            if not db.execute("DELETE FROM documents WHERE topic=? AND id=?", (topic_id, document)).rowcount:
+                raise HTTPException(404, "资料不存在")
+        return Response(status_code=204)
 
     @app.post("/api/topics/{topic_id}/documents/{document}/analyses")
     async def analyze_document(topic_id: str, document: str, payload: documents.Budget):
@@ -558,7 +591,7 @@ def create_app(path=None, *, require_login=True):
         raise HTTPException(404, "未找到证据")
 
     @app.get("/api/topics/{topic_id}/library")
-    def library(topic_id: str, rq_id: str | None = None,
+    def library(topic_id: str, version_id: str | None = None, rq_id: str | None = None,
                 decision: Literal["include", "review", "skip"] | None = None,
                 priority: Literal["high", "normal"] | None = None,
                 include_excluded: bool = False,
@@ -637,6 +670,8 @@ def create_app(path=None, *, require_login=True):
                                          if review else None),
                          "history": {fact_id: baseline[fact_id] for fact_id in referenced
                                      if fact_id in baseline}})
+        if version_id:
+            data = [item for item in data if item.get("paper", {}).get("version") == version_id]
         if q:
             needle = q.casefold()
 

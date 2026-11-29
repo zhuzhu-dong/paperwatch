@@ -65,6 +65,10 @@ def test_topic_material_import(tmp_path, monkeypatch):
         ids = client.post(root+"/reading-list", json={**payload, "selected":[0]}).json()["ids"]
         assert client.post(root+"/reading-list", json={**payload, "selected":[0]}).json()["ids"] == ids
         assert client.get(root+"/documents/"+ids[0]).json()["kind"] == "reading"
+        imported = root+"/documents/"+ids[0]
+        assert client.request("DELETE", imported, json={}).status_code == 204
+        assert client.get(imported).status_code == 404
+        assert len(client.get(root+"/documents").json()) == 2
 
 
 def test_duplicate_ids_and_invalid_year_are_reported():

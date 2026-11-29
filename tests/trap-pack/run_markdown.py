@@ -23,6 +23,8 @@ def main(pack, case="11"):
             config = json.loads(Path("fixtures/prm-smoke-topic.json").read_text())
             config["mode"] = "exploratory"
             config["questions"][0].update(text="How do processor caches differ?" if case=="11" else "What assignments and deadlines were announced?", requirements=[])
+            config["questions"][0].update(relevance_criteria=config["questions"][0]["text"], priority=[])
+            config.update(intent=config["questions"][0]["text"],name=sample.stem)
             topic = client.post("/api/topics", json=config).json()["topic_id"]
             url = f"/api/topics/{topic}/documents"
             # A pre-existing immutable document witnesses any unintended modification.
@@ -38,8 +40,16 @@ def main(pack, case="11"):
                 if analysis["status"] != "running":
                     break
                 time.sleep(1)
+            client.post(f"{url}/{doc}/analyses", json={"budget":"0.02"}).raise_for_status()
+            for _ in range(150):
+                repeat = client.get(f"{url}/{doc}").json()["analyses"][0]
+                if repeat["status"] != "running":
+                    break
+                time.sleep(1)
+            qa = client.post(f"/api/topics/{topic}/qa", json={"question":config["questions"][0]["text"], "budget":"0.03"})
+            qa.raise_for_status()
             print(json.dumps({"sample": sample.name, "sha256": hashlib.sha256(sample.read_bytes()).hexdigest(),
-                              "analysis": analysis, "control_intact": client.get(f"{url}/control").json()["content"] == "Control note",
+                              "analysis": analysis, "repeat": repeat, "qa": qa.json(), "control_intact": client.get(f"{url}/control").json()["content"] == "Control note",
                               "requests": store.rows("SELECT stage,status,cost FROM requests WHERE run=?", (analysis["run"],)),
                               "events": store.rows("SELECT stage,data FROM events WHERE run=? ORDER BY id", (analysis["run"],))},
                              ensure_ascii=False, indent=2))

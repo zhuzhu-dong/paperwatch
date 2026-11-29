@@ -135,3 +135,27 @@ def test_reduced_schema_and_merge():
                            "conflicts": [{"subject": "old"}]}, repaired, ["conflicts"])
     assert merged["conflicts"] == []
     assert merged["summary"] == []
+
+
+def test_topic_metrics_normalized_only_in_search_terms():
+    draft = {"questions": [{"text": "What is Recall@10?"}],
+             "queries": [{"term_groups": [["Recall@10", "user@example"]]}],
+             "scope_contracts": [{"central_terms": ["nDCG@5"]}]}
+    fixed, logs = repair_object(draft, TopicDraft)
+    assert fixed["queries"][0]["term_groups"] == [["Recall at 10", "user@example"]]
+    assert fixed["scope_contracts"][0]["central_terms"] == ["nDCG at 5"]
+    assert fixed["questions"] == draft["questions"]
+    assert len(logs) == 2
+
+
+def test_draft_drops_rule_references_only_when_question_has_no_rules():
+    draft = {"mode":"exploratory", "questions":[{"rq_id":"rq1","text":"Q","relevance_criteria":"R",
+             "requirements":[],"priority":[]}], "queries":[{"rq_ids":["rq1"],"term_groups":[["BM25"]]}],
+             "scope_contracts":[{"rq_id":"rq1","central_concept":"retrieval","central_rules":["R1.1"]}],
+             "pending_confirmations":[], "exclusions":[]}
+    result, _, logs, _ = validate_or_repair(json.dumps(draft), TopicDraft)
+    assert result.scope_contracts[0].central_rules == []
+    assert any("unbound_rules" in log for log in logs)
+    draft["questions"][0]["requirements"] = ["explicit baseline"]
+    draft["scope_contracts"][0]["central_rules"] = ["R1.2"]
+    assert validate_or_repair(json.dumps(draft), TopicDraft)[0] is None

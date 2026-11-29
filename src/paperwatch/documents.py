@@ -12,8 +12,11 @@ from pydantic import Field, model_validator
 
 from .evidence import extract_pages
 from .materials import Snapshot
+from .discovery import page
+from .content_guard import filter_lines, isolated
+from .document_review import verify
 from .domain import Schema, Short
-from .storage import dump, new_id, now_iso
+from .storage import current_questions, dump, new_id, now_iso
 from .tools import Gateway, Limit, ToolError
 
 DOC_CHUNK_PAGES = 4
@@ -161,6 +164,7 @@ def merge_results(results, annotations, lines):
             seen[key].add(signature)
             merged[key].append(point)
 
+    add_points("observations", annotations, 8)
     for result in results:
         add_points("summary", result.get("summary") or [], 6)
         add_points("observations", result.get("observations") or [], 8)
@@ -174,8 +178,6 @@ def merge_results(results, annotations, lines):
                 continue
             seen["conflicts"].add(signature)
             merged["conflicts"].append(group)
-    if annotations:
-        add_points("observations", annotations, 8)
     cleaned = {}
     for key in ("summary", "observations", "questions"):
         cleaned[key] = [{name: value for name, value in point.items() if name != "quote"}
@@ -274,7 +276,10 @@ def submit(service, topic_id, revision, topic, payload, doc_id=None, *, original
         if not row:
             raise HTTPException(404, "笔记不存在")
         if db.execute("SELECT 1 FROM runs WHERE status='running'").fetchone():
+            if not db.execute("SELECT 1 FROM document_analyses a JOIN runs r ON r.id=a.run WHERE a.document=? AND r.status='running'", (doc_id,)).fetchone():
+                db.execute("INSERT OR IGNORE INTO document_queue VALUES(?,?,?,?)", (doc_id, topic_id, revision, str(payload.budget)))
             return {"id": doc_id, "busy": True}
+        db.execute("DELETE FROM document_queue WHERE document=?", (doc_id,))
         run = new_id()
         db.execute("INSERT INTO runs(id,topic,revision,mode,status,started) VALUES(?,?,?,'document_analysis','running',?)",
                    (run, topic_id, revision, now_iso()))
@@ -323,18 +328,45 @@ async def analyze(store, run, topic, content, kind=None, page_meta=None):
     lines = content.replace("\r\n", "\n").replace("\r", "\n").split("\n")
     questions = {q.rq_id: q.text for q in topic.questions}
     annotations = []
-    display = list(lines)
+    display, fragments, flagged = filter_lines(lines)
+    for number in flagged:
+        if kind != "html":
+            annotations.append({"text": f"第 {number} 行的嵌入指令或保护标记已在本地隔离。", "start": number,
+                                "end": number, "rq_ids": [], "quote": "已隔离；可在本地原文核查。"})
+
     for number, line in enumerate(lines, 1):
         if kind == "html" and line.startswith(("[隐藏文本] ", "[图片替代文本] ")):
             label = line.split("]", 1)[0][1:]
             annotations.append({"text": f"已将{label}与正文分开，未将其中的内容作为摘要或推荐依据。请查看原文。",
                                 "start": number, "end": number, "rq_ids": [], "quote": line})
             display[number - 1] = f"[{label}省略]"
+    # The model sees the same visible text for clean and annotated snapshots.
+    # Keep a local index to restore the actual source location for citations.
+    html_numbers = [i for i in range(len(lines)) if display[i] == lines[i]] if kind == "html" else None
+    if html_numbers is not None:
+        display = [lines[i] for i in html_numbers]
     chunks = plan_chunks(display, kind, page_meta)
+    isolation_token = isolated.set(fragments)
     results, failures = [], []
     ok_chunks = []
     result, error, status = None, None, "error"
     try:
+        if kind == "reading":
+            import re
+            title = json.loads(content)["title"]
+            words = re.findall(r"[^\W_]+", title)[:32]
+            matches = await page(gateway, search_query='ti:"' + " ".join(words) + '"', max_results=5)
+            exact = {paper.version: paper for paper in matches if paper.title.casefold().split()==title.casefold().split()}
+            if len(exact) != 1:
+                raise ToolError("待获取正文：未找到唯一匹配的 arXiv 论文")
+            paper = next(iter(exact.values()))
+            lines = [paper.title, " ".join(paper.abstract.split())]
+            with store.transaction() as db:
+                db.execute("UPDATE document_sources SET arxiv=? WHERE document=(SELECT document FROM document_analyses WHERE run=?)",
+                           (paper.version, run))
+            display, fragments, flagged = filter_lines(lines)
+            isolated.set(fragments)
+            chunks = plan_chunks(display, "note", None)
         for chunk in chunks:
             try:
                 gateway.guard()
@@ -369,7 +401,18 @@ async def analyze(store, run, topic, content, kind=None, page_meta=None):
                 continue
             part = output.model_dump()
             try:
-                _check_points(part, first, last, lines, questions)
+                _check_points(part, first, last, display, questions)
+                for group in (part["summary"], part["questions"], part["observations"],
+                              *(c["statements"] for c in part["conflicts"])):
+                    for point in group:
+                        if html_numbers is not None:
+                            point["start"] = html_numbers[point["start"]-1]+1
+                            point["end"] = html_numbers[point["end"]-1]+1
+                        elif any(point["start"] <= n <= point["end"] for n in flagged):
+                            # Explicit omission keeps separated evidence from looking contiguous.
+                            point["quote"] = "\n".join(
+                                (display[n-1] + "〔本行有隔离内容〕") if n in flagged else display[n-1]
+                                for n in range(point["start"], point["end"]+1))
             except ToolError as exc:
                 failures.append({"first": first, "last": last, "error": str(exc)[:200]})
                 continue
@@ -398,11 +441,25 @@ async def analyze(store, run, topic, content, kind=None, page_meta=None):
                 "text_capped": bool((page_meta or {}).get("text_capped")),
                 "uncovered_pages": uncovered,
             }
+            if counts:
+                starts, _ = _page_starts(counts)
+                from bisect import bisect_left
+                for group in (merged["summary"], merged["questions"], merged["observations"],
+                              *(c["statements"] for c in merged["conflicts"])):
+                    for point in group:
+                        point["page"] = bisect_left(starts, point["start"])
+                        point["end_page"] = bisect_left(starts, point["end"])
             merged["coverage"] = coverage
             merged["scope"] = _scope_text(coverage)
+            try:
+                merged["review"] = await verify(gateway, merged["summary"], current_questions(topic))
+            except ToolError as exc:
+                merged["review_error"] = str(exc)
+            if kind == "reading":
+                merged["source_lines"] = lines
             result = merged
             status = ("completed" if not failures and not uncovered
-                      and not parse_failed and not coverage["text_capped"] else "partial")
+                      and not parse_failed and not merged.get("review_error") and not coverage["text_capped"] else "partial")
         else:
             error = failures[0]["error"] if failures else "没有可分析的内容"
     except asyncio.CancelledError:
@@ -414,6 +471,7 @@ async def analyze(store, run, topic, content, kind=None, page_meta=None):
         status, result = "error", None
         error = type(exc).__name__
     finally:
+        isolated.reset(isolation_token)
         with store.transaction() as db:
             db.execute("UPDATE document_analyses SET result=?,error=? WHERE run=?",
                        (dump(result) if result is not None else None, error, run))
@@ -431,3 +489,12 @@ def detail(store, topic, document):
         if entry["result"]:
             entry["result"] = json.loads(entry["result"])
     return {**rows[0], "analyses": analyses}
+
+def dispatch_pending(service):
+    if service.store.rows("SELECT 1 FROM runs WHERE status='running'"):
+        return
+    pending = service.store.rows("SELECT * FROM document_queue ORDER BY rowid LIMIT 1")
+    if pending:
+        job = pending[0]
+        topic = service.store.revision(job["topic"], job["revision"])
+        submit(service, job["topic"], job["revision"], topic, Budget(budget=job["budget"]), job["document"])

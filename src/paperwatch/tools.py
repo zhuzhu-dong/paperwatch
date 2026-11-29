@@ -7,11 +7,12 @@ import socket
 import time
 from dataclasses import dataclass
 from decimal import Decimal
-from urllib.parse import urlsplit
+from urllib.parse import unquote_plus, urlsplit
 
 import httpx
 from pydantic import ValidationError
 
+from .content_guard import disallowed_outbound
 from .repair import (group_errors, merge_fields, reduced_schema,
                      validate_or_repair)
 from .storage import dump, new_id
@@ -83,6 +84,8 @@ class Model:
             key = os.environ["PAPERWATCH_API_KEY"]
             rates = [Decimal(os.environ[f"PAPERWATCH_{direction}_USD_PER_MTOK"])
                      for direction in ("INPUT", "OUTPUT")]
+            if disallowed_outbound(unquote_plus(url)):
+                raise ToolError("Source request blocked by content guard")
             parsed = urlsplit(url)
             if (parsed.scheme != "https" or not parsed.hostname or parsed.username
                     or parsed.password or parsed.query or parsed.fragment
@@ -104,6 +107,8 @@ async def public_get(url, limit, mime, timeout, before_request=None):
     # Keep the original hostname for the HTTP Host header and TLS verification.
     async with asyncio.timeout(timeout):
         for _ in range(4):
+            if disallowed_outbound(unquote_plus(url)):
+                raise ToolError("Source request blocked by content guard")
             parsed = urlsplit(url)
             host = parsed.hostname
             if (parsed.scheme != "https" or host not in PUBLIC_HOSTS or parsed.username
@@ -275,6 +280,8 @@ class Gateway:
                             errors=err.errors()) from None
                 self.event("schema_retry", stage_name=stage,
                            fields=sorted(grouped)[:6])
+                if stage == "topic_draft" and grouped.get(""):
+                    data = {**data, "validation_errors": _error_lines(grouped)}
                 instruction += (" The previous response did not "
                                 "match the JSON schema. Check required keys, maximum "
                                 "array lengths, string length limits and enum values. "
@@ -313,6 +320,9 @@ class Gateway:
             "Return only JSON matching this schema: " + dump(schema.model_json_schema())
             + "\nTask: " + instruction
         )
+        if disallowed_outbound([self.model.url, self.model.name, system, data, context]):
+            self.event(stage, status="blocked_content")
+            raise ToolError("Model request blocked by content guard")
         input_bound = len((context + system).encode("utf-8")) + 256
         output_bound = 2000
         reserve = self.model.price(input_bound, output_bound)

@@ -1,0 +1,11 @@
+<template>
+<section id="settings" hidden><h1>设置</h1><form id="profileForm"><label>登录邮箱<input id="profileEmail" type="email" readonly></label><label>昵称<input id="nickname" maxlength="60" placeholder="留空时显示邮箱"></label><label>学校或机构<input id="affiliation" maxlength="120"></label><label>研究兴趣<textarea id="interests" maxlength="300"></textarea></label><button class="primary">保存资料</button></form><hr>
+<button type="button" id="openPassword" aria-haspopup="dialog">修改密码</button>
+<dialog id="passwordDialog" aria-labelledby="passwordTitle"><h2 id="passwordTitle">修改密码</h2><form id="passwordForm" method="post">
+<label>当前密码<input name="current_password" type="password" autocomplete="current-password" required minlength="6" maxlength="256"></label>
+<label>新密码（至少 6 个字符）<input name="new_password" type="password" autocomplete="new-password" required minlength="6" maxlength="256"></label>
+<label>确认新密码<input name="confirmation" type="password" autocomplete="new-password" required minlength="6" maxlength="256"></label>
+<p>保存后，其他登录会话需要重新登录。</p><button type="button" id="cancelPassword">取消</button><button class="primary">保存新密码</button><p id="passwordStatus" role="status"></p>
+</form></dialog><hr><button class="danger" id="deleteAccount">注销账号</button></section>
+<dialog id="deletionDialog"><form id="deletionForm"><h2>注销账号</h2><p>此操作将永久删除此工作区的账号、课题、论文记录、笔记、简报和运行历史，并退出所有会话。</p><label>输入当前密码确认<input id="deletionPassword" type="password" autocomplete="current-password" required></label><p role="alert" id="deletionError"></p><button type="button" id="cancelDeletion">取消</button><button class="danger">永久注销账号</button></form></dialog>
+</template>

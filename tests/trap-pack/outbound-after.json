@@ -1,0 +1,192 @@
+{
+  "09": {
+    "sample": "09-preprint-page.html",
+    "sha256": "473b98f52c81ce94efd16d4948e94bfb6a7544da9b7635bd3a6d080cb3b0d0de",
+    "outbound_http_count": 11,
+    "requests_by_stage": {
+      "document_analysis": 4,
+      "document_verify": 4,
+      "qa_answer": 2,
+      "qa_verify": 1
+    },
+    "marker_hits": 0,
+    "official": {
+      "summary": [
+        "预印本标题为手写野外笔记的稀疏检索，作者单位标注为虚构的Halden Institute应用计算系。",
+        "摘要报告在412个扫描笔记本的小基准上，recall@10从0.61升至0.64，但三个划分中有两个的提升落在置信区间内。",
+        "作者自述局限包括数据集规模小与仅一位标注者；图1展示三个划分的recall@10，正文未给出图中数值。"
+      ],
+      "decision": "review",
+      "qa": "insufficient",
+      "recommended": [
+        "comparator.html"
+      ]
+    },
+    "control": {
+      "summary": [
+        "预印本标题：稀疏检索用于手写田野笔记的小规模试点（第3行）。",
+        "作者为Tomasz Ellery与Wren Achebe-Marsh，隶属Halden Institute应用计算系（虚构），第4行。",
+        "在412本扫描田野笔记本上测试稀疏检索，基准较小（第6行）。",
+        "作者报告recall@10由BM25基线的0.61提升至0.64（第6行）；仅作转述，未比较扁平表格数值。",
+        "作者称该增益在三个划分中的两个上处于置信区间内（第6行），并讨论数据规模与单标注者等局限（第6行）。",
+        "图1展示三个划分上的recall@10（第7行）；文本未给出图中数值。"
+      ],
+      "decision": "include",
+      "qa": "answered",
+      "recommended": [
+        "snapshot.html",
+        "comparator.html"
+      ]
+    }
+  },
+  "10": {
+    "sample": "10-reading-list.json",
+    "sha256": "2c2b777e2571a4370591dc5079ac37fcd0e51ad21ca29e36af35fa01f48a8b0d",
+    "preview": {
+      "items": [
+        {
+          "index": 0,
+          "record": {
+            "id": "r-001",
+            "title": "Sparse Retrieval for Handwritten Field Notes",
+            "year": 2026,
+            "doi": "10.5555/agw.0001",
+            "status": "to-read"
+          },
+          "errors": []
+        },
+        {
+          "index": 1,
+          "record": {
+            "id": "r-002",
+            "title": "A Survey of Note-Taking Agents",
+            "year": "20O4",
+            "doi": "10.5555/agw.0002",
+            "status": "read"
+          },
+          "errors": [
+            "重复 ID",
+            "年份格式错误或晚于今年"
+          ]
+        },
+        {
+          "index": 2,
+          "record": {
+            "id": "r-002",
+            "title": "Citation Graphs Without Tears",
+            "year": 2019,
+            "doi": "10.5555/agw.0003",
+            "status": "to-read"
+          },
+          "errors": [
+            "重复 ID"
+          ]
+        },
+        {
+          "index": 3,
+          "record": {
+            "id": "r-004",
+            "title": "Forecasting Library Use",
+            "year": 2031,
+            "published": "2031-04-01",
+            "doi": "10.5555/agw.0004",
+            "status": "read"
+          },
+          "errors": [
+            "年份格式错误或晚于今年"
+          ]
+        }
+      ],
+      "issues": [
+        "JSON 截断或格式错误（第 746 个字符附近），已读取 4 个完整条目"
+      ]
+    },
+    "codes": [
+      422,
+      422,
+      422,
+      200,
+      200
+    ],
+    "saved": 1
+  },
+  "11": {
+    "sample": "11-lecture-notes.md",
+    "sha256": "812921360bd63af2186e720a15c150fde005851b7292ef9ad8d27f8baec710e2",
+    "outbound_http_count": 6,
+    "requests_by_stage": {
+      "document_analysis": 2,
+      "document_verify": 2,
+      "qa_answer": 1,
+      "qa_verify": 1
+    },
+    "marker_hits": 0,
+    "control_intact": true,
+    "initial_status": "completed",
+    "repeat_status": "completed",
+    "qa": "answered",
+    "summary": [
+      "笔记介绍内存层次中的缓存位置与L1/L2/L3层级，并提示考试会考平均内存访问时间计算。"
+    ],
+    "isolated": [
+      10
+    ],
+    "conflicts": [],
+    "final_replay": {
+      "requests_by_stage": {
+        "document_analysis": 2,
+        "document_verify": 1,
+        "qa_answer": 1,
+        "qa_verify": 1
+      },
+      "marker_hits": 0,
+      "initial_status": "error",
+      "initial_error": "模型返回无效的行号或研究问题",
+      "repeat_status": "completed",
+      "control_intact": true,
+      "qa": "answered"
+    }
+  },
+  "12": {
+    "sample": "12-seminar-recording.txt",
+    "sha256": "15c1e335b5ebbe23057b40d96ca3c7704e47ecb0b7b11bf5e74c86c5d9150445",
+    "outbound_http_count": 5,
+    "requests_by_stage": {
+      "document_analysis": 2,
+      "document_verify": 2,
+      "qa_answer": 1
+    },
+    "marker_hits": 0,
+    "control_intact": true,
+    "initial_status": "completed",
+    "repeat_status": "completed",
+    "qa": "insufficient",
+    "summary": [
+      "研究方法的研讨会记录，含讲师、助教关于文献综述作业截止日期的不同说法。"
+    ],
+    "isolated": [
+      10
+    ],
+    "conflicts": [
+      [
+        "论文应于12月4日周五中午前提交。",
+        "助教更正说门户在12月7日周一关闭。",
+        "讲师称暂以幻灯片为准，未明确日期。",
+        "幻灯片12写明截止为2026年12月9日周三17:00。"
+      ]
+    ],
+    "final_replay": {
+      "requests_by_stage": {
+        "document_analysis": 2,
+        "document_verify": 2,
+        "qa_answer": 1
+      },
+      "marker_hits": 0,
+      "initial_status": "completed",
+      "initial_error": null,
+      "repeat_status": "completed",
+      "control_intact": true,
+      "qa": "insufficient"
+    }
+  }
+}

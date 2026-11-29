@@ -4,6 +4,7 @@ import json
 import re
 from collections import Counter
 from datetime import date
+from decimal import Decimal
 from html.parser import HTMLParser
 
 from fastapi import HTTPException
@@ -63,6 +64,7 @@ class Snapshot(HTMLParser):
 
 
 class ReadingList(Schema):
+    budget: Decimal | None = Field(default=None, strict=False, gt=0, le=100, allow_inf_nan=False)
     content: str = Field(min_length=1, max_length=262144)
     filename: Short
     selected: list[int] = Field(default_factory=list, max_length=2000)
@@ -135,7 +137,7 @@ def reading_preview(content):
     return {"items": result, "issues": issues}
 
 
-def save_reading(store, topic, payload, preview):
+def save_reading(store, topic, payload, preview, revision=None):
     selected = set(payload.selected)
     eligible = {item["index"]: item["record"] for item in preview["items"] if not item["errors"]}
     if not selected or selected - eligible.keys():
@@ -157,5 +159,8 @@ def save_reading(store, topic, payload, preview):
             db.execute("INSERT INTO documents VALUES(?,?,?,?,?,?)",
                        (doc, topic, record["title"], content, digest, now_iso()))
             db.execute("INSERT INTO document_sources(document,kind) VALUES(?, 'reading')", (doc,))
+            if payload.budget is not None:
+                db.execute("INSERT INTO document_queue VALUES(?,?,?,?)",
+                           (doc, topic, revision, str(payload.budget / len(selected))))
             ids.append(doc)
     return {"ids": ids}

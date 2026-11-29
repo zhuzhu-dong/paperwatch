@@ -102,3 +102,35 @@ def test_migrate_v8(project):
     upgraded = Store(path)
     assert upgraded.topic(ids["topic_id"])[0] == ids["revision_id"]
     assert meetings.editions(upgraded, ids["topic_id"]) == []
+
+
+def test_papers_and_notes_share_brief_and_qa(project):
+    from paperwatch.qa import passages
+
+    _, store, topic, ids = project
+    tid = ids["topic_id"]
+    now = datetime.now(UTC)
+    paper(project, "2401.00001v1", when=now)
+    for doc, decision in [("lecture.md", "include"), ("seminar.txt", "include"),
+                          ("unchecked.txt", "review")]:
+        store.execute("INSERT INTO documents VALUES(?,?,?,?,?,?)",
+                      (doc, tid, doc, "Cache latency", doc, meetings.stamp(now)))
+        store.execute("INSERT INTO runs(id,topic,revision,mode,status,ended) "
+                      "VALUES(?,?,?,'document_analysis','completed',?)",
+                      (doc, tid, ids["revision_id"], meetings.stamp(now)))
+        review = {"decision": decision, "questions": current_questions(topic),
+                  "points": [{"text": "Cache latency", "quote": "Cache latency", "start": 1,
+                              "end": 1, "rq_ids": ["rq1"]}]}
+        store.execute("INSERT INTO document_analyses(document,run,budget,result) VALUES(?,?,?,?)",
+                      (doc, doc, "0.02", dump({"review": review})))
+    assert passages(store, tid, topic, "Cache latency")[0]["field"] == "note"
+    due = now + timedelta(minutes=1)
+    meetings.schedule(store, tid, meetings.Schedule(due=due, max_papers=4), now)
+    meetings.deliver_due(store, due)
+    items = meetings.editions(store, tid)[0]["content"]["papers"]
+    assert {p["title"] for p in items} == {"lecture.md", "seminar.txt", "2401.00001v1"}
+    for item in items:
+        if item["title"].endswith((".md", ".txt")):
+            assert not item["abstract_only"]
+            assert item["quote"] == "Cache latency"
+            assert item["source_url"].endswith("document=" + item["title"] + "&line=1")

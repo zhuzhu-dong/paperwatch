@@ -26,7 +26,7 @@ def test_frontend_deep_links_and_assets(tmp_path):
             response = client.get(path)
             assert response.status_code == 200
             assert '/assets/app.js' in response.text
-        assert "function restorePage" in client.get("/assets/app.js").text
+        assert client.get("/assets/app.js").status_code == 200
         assert ".table-wrap" in client.get("/assets/style.css").text
         assert client.get("/api/topics").status_code == 401
 

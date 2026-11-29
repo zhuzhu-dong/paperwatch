@@ -15,12 +15,15 @@ policy.  Every repair is reported so it can be audited.
 from __future__ import annotations
 
 import json
+import re
 import types
 import typing
 from copy import copy
 
 from pydantic import BaseModel, ConfigDict, ValidationError, create_model
 from pydantic.fields import FieldInfo
+
+from .domain import Term, TopicDraft
 
 MAX_INPUT = 256_000
 MAX_LOGS = 50
@@ -343,6 +346,14 @@ def _repair_value(value, annotation, path: str, logs: list[str], depth: int):
         return {key: _repair_value(item, args[1], f"{path}.{key}", logs, depth + 1)
                 for key, item in value.items()}
 
+    if annotation == Term and isinstance(value, str):
+        # Search phrases use plain English while prose keeps metric notation.
+        phrase = re.sub(r"\b(recall|precision|ndcg|map|mrr|hit rate)@([0-9]+)\b",
+                        r"\1 at \2", value, flags=re.IGNORECASE)
+        if phrase != value:
+            _note(logs, f"normalize:metric@{path}")
+            return phrase
+
     if origin is None and isinstance(value, str):
         limit = _max_length(metadata)
         if limit is not None and len(value) > limit:
@@ -354,7 +365,20 @@ def _repair_value(value, annotation, path: str, logs: list[str], depth: int):
 def repair_object(value: object, model: type[BaseModel]) -> tuple[object, list[str]]:
     """Drop unknown keys and clamp over-length fields for ``model``."""
     logs: list[str] = []
-    return _repair_value(value, model, "$", logs, 0), logs
+    fixed = _repair_value(value, model, "$", logs, 0)
+    if model is TopicDraft and isinstance(fixed, dict):
+        questions = fixed.get("questions")
+        contracts = fixed.get("scope_contracts")
+        if isinstance(questions, list) and isinstance(contracts, list):
+            no_rules = {q["rq_id"] for q in questions if isinstance(q, dict)
+                        and isinstance(q.get("rq_id"), str) and q.get("requirements") == []}
+            for index, contract in enumerate(contracts):
+                if (isinstance(contract, dict) and isinstance(contract.get("rq_id"), str)
+                        and contract["rq_id"] in no_rules and isinstance(contract.get("central_rules"), list)
+                        and contract["central_rules"]):
+                    contract["central_rules"] = []
+                    _note(logs, f"drop:unbound_rules@$.scope_contracts[{index}].central_rules")
+    return fixed, logs
 
 
 def validate_or_repair(content: str | None, schema: type[BaseModel],

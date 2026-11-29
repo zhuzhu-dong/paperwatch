@@ -103,8 +103,22 @@ def deliver(store, identifier, now):
                 item = reading_item(version, result, topic)
                 if item:
                     papers.append(item)
+        from .document_review import evidence
+        used.update(paper_key(p["version"]) for p in papers)
+        used.update(paper_key(v) for v in topic.seeds)
+        for row, point, decision in evidence(store, topic_id, topic, plan["due"]):
+            version = row["arxiv"] or "doc-" + row["id"]
+            key = paper_key(version)
+            if decision != "include" or key in used:
+                continue
+            used.add(key)
+            papers.append(dict(version=version, title=row["filename"], reason=point["text"], quote=point["quote"],
+                questions=[q.text for q in topic.questions if q.rq_id in point["rq_ids"]],
+                priority="normal", page_index=point["page"]-1 if point.get("page") else None,
+                line=point["start"], abstract_only=row["kind"] in ("html", "reading"),
+                source_url=f"/topics/{topic_id}/library/notes?document={row['id']}&line={point['start']}"))
         papers.sort(key=lambda p: (p["priority"] != "high", p.get("abstract_only", False),
-                                   p["page_index"] is None))
+                                   p["page_index"] is None and (p["abstract_only"] or not p.get("line"))))
         selected = papers[:plan["max_papers"]]
         abstract = sum(1 for item in selected if item.get("abstract_only"))
         summary = f"本期推荐 {len(selected)} 篇。"
