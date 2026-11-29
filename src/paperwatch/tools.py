@@ -1,6 +1,8 @@
 import asyncio
 import ipaddress
+import json
 import os
+import random
 import socket
 import time
 from dataclasses import dataclass
@@ -10,6 +12,8 @@ from urllib.parse import urlsplit
 import httpx
 from pydantic import ValidationError
 
+from .repair import (group_errors, merge_fields, reduced_schema,
+                     validate_or_repair)
 from .storage import dump, new_id
 
 
@@ -26,11 +30,29 @@ class Auth(ToolError):
 
 
 class Malformed(ToolError):
-    pass
+    def __init__(self, message, *, draft=None, errors=None, repairs=None, request_id=None):
+        super().__init__(message)
+        self.draft = draft
+        self.errors = errors or []
+        self.repairs = repairs or []
+        self.request_id = request_id
 
 
 class Transient(ToolError):
-    pass
+    def __init__(self, message, *, error_class=None, detail=None):
+        super().__init__(message)
+        self.error_class = error_class
+        self.detail = detail
+
+
+def _content(body):
+    """Extract the provider's raw message content and finish reason."""
+    try:
+        choice = body["choices"][0]
+        content = choice["message"]["content"]
+    except (KeyError, IndexError, TypeError):
+        return None, None
+    return (content if isinstance(content, str) else dump(content)), choice.get("finish_reason")
 
 
 @dataclass(frozen=True)
@@ -113,6 +135,21 @@ async def public_get(url, limit, mime, timeout, before_request=None):
                             raise ToolError("Source response exceeds size limit")
                     return bytes(body)
         raise ToolError("Too many redirects")
+
+
+def retry_delay(attempt=1):
+    """Short jittered backoff before a single transient retry."""
+    return min(2.0, 0.4 * 2 ** (attempt - 1)) + random.uniform(0, 0.2)
+
+
+def _error_lines(grouped, limit=8):
+    lines = []
+    for items in grouped.values():
+        for item in items[:4]:
+            lines.append(f"{item.get('type')}@{item.get('loc')}: {item.get('message')}")
+            if len(lines) >= limit:
+                return lines
+    return lines
 
 
 class Gateway:
@@ -204,23 +241,62 @@ class Gateway:
         while True:
             try:
                 return await self._ask(stage, instruction, data, schema, reserve_followup)
-            except Malformed:
+            except Malformed as exc:
                 if retried or not self.can_retry(reserve_followup):
                     raise
                 retried = True
-                self.event("schema_retry", stage_name=stage)
+                grouped = group_errors(exc.errors)
+                fields = sorted(name for name in grouped
+                                if name and name in schema.model_fields)
+                if (isinstance(exc.draft, dict) and 1 <= len(fields) <= 2
+                        and len(grouped) == len(fields)):
+                    self.event("field_retry", stage_name=stage, fields=fields,
+                               errors=_error_lines(grouped))
+                    reduced = reduced_schema(schema, fields)
+                    previous = {name: exc.draft.get(name) for name in fields}
+                    payload = dict(data) if isinstance(data, dict) else {"input": data}
+                    payload["previous_fields"] = previous
+                    payload["validation_errors"] = _error_lines(grouped)
+                    repair_instruction = (
+                        instruction
+                        + " Return only these keys: " + ", ".join(fields)
+                        + ". Keep the rest of the previous response unchanged. "
+                          "Resolve the listed validation errors; do not add other keys.")
+                    repaired = await self._ask(stage, repair_instruction, payload,
+                                               reduced, 0, field_retry=True)
+                    merged = merge_fields(exc.draft, repaired, fields)
+                    try:
+                        return schema.model_validate_json(
+                            json.dumps(merged, ensure_ascii=False))
+                    except ValidationError as err:
+                        raise Malformed(
+                            "Model response did not match the schema",
+                            draft=merged,
+                            errors=err.errors()) from None
+                self.event("schema_retry", stage_name=stage,
+                           fields=sorted(grouped)[:6])
                 instruction += (" The previous response did not "
                                 "match the JSON schema. Check required keys, maximum "
                                 "array lengths, string length limits and enum values. "
                                 "Remove fields that the schema does not define, but keep "
-                                "every required item; shorten text instead of dropping items.")
-            except Transient:
+                                "every required item; shorten text instead of dropping items."
+                                + ((" Problem fields: " + ", ".join(sorted(grouped)[:6]) + ".")
+                                   if grouped else ""))
+            except Transient as exc:
                 if retried or not self.can_retry(reserve_followup):
                     raise
                 retried = True
-                self.event("transport_retry", stage_name=stage)
+                delay = retry_delay(1)
+                if self.remaining() < delay + 5:
+                    raise
+                if delay:
+                    await asyncio.sleep(delay)
+                self.event("transport_retry", stage_name=stage,
+                           error_class=getattr(exc, "error_class", None),
+                           delay_ms=round(delay * 1000))
 
-    async def _ask(self, stage, instruction, data, schema, reserve_followup):
+    async def _ask(self, stage, instruction, data, schema, reserve_followup,
+                   field_retry=False):
         self.guard()
         if self.model is None:
             self.model = Model.from_env()
@@ -262,13 +338,18 @@ class Gateway:
                            (request, self.run, stage, str(reserve), "started", str(reserve), None))
         self.requests += 1
         status, charge, usage = "error", reserve, None
+        raw = finish_reason = None
+        error_class = detail = None
         started = time.monotonic()
         try:
             async with asyncio.timeout(min(35, self.remaining())):
                 options = {}
                 if urlsplit(self.model.url).hostname == "api.deepseek.com":
                     options["thinking"] = {"type": "disabled"}
-                async with httpx.AsyncClient(trust_env=False) as client:
+                timeout = httpx.Timeout(
+                    connect=5, read=max(1, min(30, self.remaining())),
+                    write=10, pool=5)
+                async with httpx.AsyncClient(trust_env=False, timeout=timeout) as client:
                     response = await client.post(self.model.url, headers={
                         "Authorization": f"Bearer {self.model.key}",
                     }, json={"model": self.model.name, "messages": [
@@ -277,11 +358,17 @@ class Gateway:
                     ], "max_tokens": output_bound, "response_format": {"type": "json_object"},
                         **options})
                 if response.status_code in (401, 403):
+                    error_class = "auth"
+                    detail = f"HTTP {response.status_code}"
                     raise Auth("Model authorization failed")
                 if response.status_code == 429 or response.status_code >= 500:
-                    raise Transient("Model endpoint temporarily unavailable")
+                    error_class = "http"
+                    detail = f"HTTP {response.status_code}"
+                    raise Transient("Model endpoint temporarily unavailable",
+                                    error_class=error_class, detail=detail)
                 response.raise_for_status()
                 body = response.json()
+                raw, finish_reason = _content(body)
                 reported = body.get("usage") or {}
                 counts = [reported.get(key) for key in ("prompt_tokens", "completion_tokens")]
                 if all(type(n) is int and n >= 0 for n in counts):
@@ -291,32 +378,88 @@ class Gateway:
                         self.deadline = 0
                         self.limit_reason = "usage"
                         raise Limit("Provider usage exceeded reservation")
-                try:
-                    result = schema.model_validate_json(body["choices"][0]["message"]["content"])
-                except ValidationError as exc:
-                    status = "malformed"
-                    self.event("schema_rejected", stage_name=stage,
-                               types=sorted({error["type"] for error in exc.errors()}),
+                result, draft, repairs, invalid = validate_or_repair(
+                    raw, schema, allow_close=(finish_reason != "length"))
+                if result is not None:
+                    if repairs:
+                        self.event("schema_repaired", stage_name=stage,
+                                   request_id=request, raw_chars=len(raw or ""),
+                                   repairs=repairs[:12])
+                    if field_retry:
+                        detail = "field_retry"
+                    status = "ok"
+                    return result
+                status = "malformed"
+                error_class = "schema"
+                if invalid is not None:
+                    errors = invalid.errors()
+                    detail = "; ".join(
+                        f"{error['type']}@{'.'.join(str(part) for part in error['loc'])}"
+                        for error in errors[:3])
+                    self.event("schema_rejected", stage_name=stage, request_id=request,
+                               raw_chars=len(raw or ""),
+                               types=sorted({error["type"] for error in errors}),
                                fields=sorted({".".join(str(part) for part in error["loc"])
-                                              for error in exc.errors()}))
-                    raise Malformed("Model response did not match the schema") from None
-                except (KeyError, IndexError, TypeError):
-                    status = "malformed"
-                    raise Malformed("Model response did not match the schema") from None
-                status = "ok"
-                return result
+                                              for error in errors}),
+                               repairs=repairs[:8])
+                    raise Malformed("Model response did not match the schema",
+                                    draft=draft, errors=errors, repairs=repairs,
+                                    request_id=request) from None
+                detail = "json_invalid"
+                self.event("schema_rejected", stage_name=stage, request_id=request,
+                           raw_chars=len(raw or ""), types=["json_invalid"],
+                           fields=[], repairs=repairs[:8])
+                raise Malformed("Model response did not match the schema",
+                                repairs=repairs, request_id=request) from None
         except asyncio.CancelledError:
             status = "remote_status_unknown"
+            error_class = "cancelled"
+            detail = "cancelled"
             raise
-        except (httpx.TransportError, TimeoutError):
-            raise Transient("Model transport failed") from None
-        except httpx.HTTPError:
+        except (TimeoutError, httpx.TimeoutException) as exc:
+            error_class = error_class or "timeout"
+            detail = detail or f"{type(exc).__name__}: {exc}"
+            raise Transient("Model transport failed", error_class=error_class,
+                            detail=detail) from None
+        except httpx.TransportError as exc:
+            error_class = error_class or "transport"
+            detail = detail or f"{type(exc).__name__}: {exc}"
+            raise Transient("Model transport failed", error_class=error_class,
+                            detail=detail) from None
+        except httpx.HTTPError as exc:
+            error_class = error_class or "http"
+            detail = detail or f"{type(exc).__name__}: {exc}"
             raise ToolError("Model endpoint returned an error") from None
-        except (ValidationError, ValueError, KeyError, IndexError, AttributeError, TypeError):
+        except Limit as exc:
+            error_class = error_class or "usage"
+            detail = detail or str(exc)
+            raise
+        except ToolError as exc:
+            error_class = error_class or "unknown"
+            detail = detail or str(exc)
+            raise
+        except (ValidationError, ValueError, KeyError, IndexError, AttributeError, TypeError) as exc:
+            error_class = error_class or "schema"
+            detail = detail or f"{type(exc).__name__}: {exc}"
             raise ToolError("Model transport or response validation failed") from None
         finally:
             self.cost += charge
+            if usage is not None:
+                usage = {**usage, "basis": "actual"}
+            elif status == "remote_status_unknown":
+                usage = {"basis": "remote_unknown"}
+            else:
+                usage = {"basis": "estimated"}
             self.store.execute("UPDATE requests SET status=?,cost=?,usage=? WHERE id=?",
                                (status, str(charge), dump(usage), request))
+            if os.getenv("PAPERWATCH_RAW_RESPONSES", "1") != "0":
+                try:
+                    self.store.record_response(request, self.run, stage, status, raw,
+                                               error_class, detail, finish_reason)
+                except Exception:
+                    try:
+                        self.event("response_store_failed", request_id=request)
+                    except Exception:
+                        pass
             self.event(stage, status=status, request_id=request, model=self.model.name,
                        elapsed_ms=round((time.monotonic() - started) * 1000), cost=str(charge))

@@ -61,6 +61,11 @@ function showConfig(){
   lines.push("  决定性条件 · "+((q.requirements||[]).join("、")||"无"));
   lines.push("  优先项 · "+((q.priority||[]).join("、")||"无"));
  }
+ for(const s of value.scope_contracts||[]){
+  lines.push(s.rq_id+" · 中心概念 · "+(s.central_concept||"未填"));
+  lines.push("  相邻家族 · "+((s.allowed_adjacent||[]).join("、")||"无")+
+             " · 排除家族 · "+((s.excluded_families||[]).join("、")||"无"));
+ }
  for(const query of value.queries||[]){
   const groups=Array.isArray(query)?[query]:(query.term_groups||[]);
   const rq=Array.isArray(query)?"旧查询":(query.rq_ids||[]).join("、");
@@ -332,7 +337,7 @@ async function refresh(){
  try{
  const [state,events]=await Promise.all([api("/api/runs/"+id),api("/api/runs/"+id+"/events?after="+after)]);
  if(run!==id)return;
- $("status").textContent=[state.status,state.phase_label||state.phase,"$"+state.cost,"请求 "+state.requests,...state.counts.map(c=>c.status+" "+c.count)].filter(Boolean).join(" · ");
+ $("status").textContent=[state.status,state.phase_label||state.phase,"$"+state.cost,...(state.accounting?["已确认 $"+state.accounting.actual,"估算 $"+state.accounting.estimated]:[]),"请求 "+state.requests,...state.counts.map(c=>c.status+" "+c.count)].filter(Boolean).join(" · ");
  for(const event of events){after=event.id;$("events").textContent+=eventLine(event)+"\n";}
  const briefable=["completed","partial","error","cancelled","interrupted"].includes(state.status);
  $("viewBrief").hidden=!briefable;$("brief").hidden=!briefable;$("brief").href="/api/runs/"+id+"/brief";
@@ -367,7 +372,9 @@ async function generateDraft(){
  const draft=data.draft, current=compose();
  confirmations=draft.pending_confirmations||[];
  draftMeta="草案花费 · $"+data.cost+" · 请求 "+data.requests+" 次";
+ if(data.warnings&&data.warnings.length)draftMeta+=" · 契约警告 "+data.warnings.length+" 条";
  config({...current,mode:draft.mode,questions:draft.questions,queries:draft.queries,
+  scope_contracts:draft.scope_contracts||current.scope_contracts,
   exclusions:draft.exclusions,pending_confirmations:confirmations});
  renderSuggestions(draft);
 }
@@ -383,6 +390,9 @@ $("save").onclick=handle(async()=>{
 async function persistTopic(data,startLive){
  const saved=topic?await api(selected(),"PUT",{expected_revision:topic.revision_id,patch:data}):await api("/api/topics","POST",data);
  if(saved.warning)$("message").textContent=saved.warning;
+ if(saved.contract_warnings&&saved.contract_warnings.length)
+  $("message").textContent=(saved.warning?saved.warning+"；":"")+
+   "契约警告："+saved.contract_warnings.map(item=>item.message).join("；");
  await loadTopics(saved.topic_id);
  if(!startLive){navigate("home");return}
  navigate("monitor");
@@ -459,13 +469,20 @@ function renderReadingCard(reading, version){
 function renderLibraryItem(item, reviews){
  const paper=item.paper||{}, article=el("article");
  const head=el("div");
+ const recommendation=item.recommendation||{};
+ const relationValues=Object.values(item.relatedness||{}).filter(r=>r!=="legacy");
+ let extra="";
+ if(relationValues.length)extra+=" · 关联 "+relationValues.join("/");
+ if(recommendation.depth)extra+=" · 推荐深度 "+recommendation.depth+(recommendation.abstract_only?"（仅摘要）":"");
  head.append(arxivLink(paper.version,null,paper.title||paper.version));
  head.append(document.createTextNode(" "), decisionBadge(item.decision),
   el("span",null," · 优先级 "+(item.priority||"—")+" · 证据 "+(item.evidence_status||"—")+
-   " · 历史比较 "+((item.comparison||{}).status||"—")));
+   " · 历史比较 "+((item.comparison||{}).status||"—")+extra));
  article.append(head);
  if(item.reason)article.append(el("div","plain","阅读理由 · "+item.reason));
  if(item.reading&&Object.values(item.reading.fields||{}).some(f=>f&&f.text))article.append(renderReadingCard(item.reading,paper.version));
+ for(const [rq, relation] of Object.entries(item.relatedness||{}))
+  if(relation!=="core"&&relation!=="legacy")article.append(el("div","plain","关联（"+rq+" · "+relation+"）"));
  for(const m of item.relevance||[]) article.append(el("div","plain","关联判断（"+m.id+" · "+m.verdict+"）· "+(m.reason||"")));
  const details={}; for(const d of item.rule_details||[]) details[d.id]=d;
  const ruleLabel={satisfied:"满足",violated:"未满足",unknown:"证据不足",not_triggered:"不适用"};

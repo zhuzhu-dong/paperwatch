@@ -1,0 +1,84 @@
+{
+  "topics": [
+    {
+      "topic_id": "386c32f59aa4463aa800806dd062f0d8",
+      "label": "S1 long-context sparse attention",
+      "scope_contracts": [
+        {
+          "rq_id": "rq1",
+          "central_concept": "token-sparse attention selection for inference-time KV memory or latency",
+          "allowed_adjacent": [
+            "KV cache offload",
+            "sparse-attention variants"
+          ],
+          "excluded_families": [
+            "KV cache compression",
+            "lossless kv cache compression",
+            "cache eviction"
+          ],
+          "central_rules": ["R1.2"],
+          "central_terms": ["sparse", "attention", "selection", "token"]
+        }
+      ]
+    },
+    {
+      "topic_id": "a2334632667b49038a7b101da8fc1671",
+      "label": "S2 LLM tool use",
+      "scope_contracts": [
+        {
+          "rq_id": "rq1",
+          "central_concept": "agent decides when and which tool to call and verifies execution",
+          "allowed_adjacent": [
+            "tool-use benchmarks",
+            "tool-call safety analyses"
+          ],
+          "excluded_families": [
+            "privacy attack",
+            "intent inversion",
+            "embodied social intelligence",
+            "human-robot"
+          ],
+          "central_rules": [],
+          "central_terms": ["tool", "call", "selection", "execution", "verification"]
+        },
+        {
+          "rq_id": "rq2",
+          "central_concept": "benchmarking tool-use and function-calling capabilities",
+          "allowed_adjacent": ["adjacent tool benchmarks"],
+          "excluded_families": ["attack evaluation", "social intelligence"],
+          "central_rules": [],
+          "central_terms": ["benchmark", "function", "calling", "tool"]
+        },
+        {
+          "rq_id": "rq3",
+          "central_concept": "methods improving multi-step tool-use reliability",
+          "allowed_adjacent": ["self-correction", "execution verification"],
+          "excluded_families": ["vulnerability disclosure", "privacy attack"],
+          "central_rules": [],
+          "central_terms": ["reliability", "multi-step", "verification", "tool"]
+        }
+      ]
+    },
+    {
+      "topic_id": "757acdd811924c468429d2bce7a53989",
+      "label": "S3 code review agents",
+      "scope_contracts": [
+        {
+          "rq_id": "rq1",
+          "central_concept": "generating actionable review comments on real pull requests",
+          "allowed_adjacent": [
+            "bug detection",
+            "review prioritization"
+          ],
+          "excluded_families": [
+            "repair rule violations",
+            "repair rule violation",
+            "repair-only"
+          ],
+          "central_rules": ["R1.2"],
+          "central_terms": ["review", "comments", "actionable", "pull", "request"]
+        }
+      ]
+    }
+  ]
+}

@@ -36,6 +36,12 @@ Agent 生成 RQ、关注重点、相关性依据、优先级要求及必要排�
 
 分别记录推荐（include/skip/review）、相关程度、阅读优先级、事实证据状态、历史资格、研究差异与建议及人工复核状态，禁止以综合分数替代。基础方法、相邻方向或背景论文可独立取得历史资格（M5.2）。
 
+Phase 1 证据契约：Topic 可按 rq_id 配置 ScopeContract（central_concept / allowed_adjacent / excluded_families / central_rules）；Verification 输出 relatedness（core/adjacent/unrelated/insufficient）与每 RQ 反证；`decide` 产出 `relatedness`、`gate_status`、`recommendation{action,depth,abstract_only,basis}`。scope 不进入 `question_key`，旧主题按 legacy 运行；excluded-family 短语 cap 与 central-rule 审计是确定性防误报层。
+
+Phase 2 记忆完整性：resolution 只接受 prior_state 中的问题 + 本 run 该 RQ 的 supported fact IDs + 非零覆盖；corrections 按 evidence_key 与深度分为 genuine / wording / drift；storage 的统一 latest+deepest selector 让 library/matrix/history/prior/reuse 同版本 depth 优先、跨版本 deepest → 最新版本，禁止全文→摘要回退。
+
+Phase 3 可靠性与费用：`repair.py` 在 schema 校验前做保守确定性修复（JSON 围栏/逗号/多余括号/游离引号、删除 extra 字段、按 max_length 截断）；修复后仍失败且错误集中在 ≤2 个顶层字段时只重问这些字段并合并，一次重试预算与 transport 共享。模型请求使用细分 connect/read/write 超时与短抖动退避；`requests.usage` 标注 actual/estimated/remote_unknown，run 级 `accounting` 展示 reserved/charged/actual/estimated/unused。上传 PDF 保存页行数，`document_analysis` 按 ≤4 页/≤12KB 分块、记录覆盖页与失败块；`pdf_worker` 单页失败不拖垮全篇。研究全文仍只发检索片段，不分块。
+
 ## 2. 总体架构
 
 单机、单用户、单活跃 run，逐篇处理。FastAPI 单 worker 提供页面和服务，asyncio 管理触发及外层队列，LangGraph StateGraph 编排单篇研究，SQLite 保存结果、预算和审计，受控目录存放文档、索引及简报。调用外部 LLM API，无模型训练。PDF 在可终止子进程内解析。

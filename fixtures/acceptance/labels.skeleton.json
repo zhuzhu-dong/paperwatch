@@ -1,0 +1,316 @@
+{
+  "schema": "paperwatch-acceptance-labels/1",
+  "labeler": null,
+  "confirmed_by": null,
+  "confirmed_at": null,
+  "cases": {
+    "s1-reskv": {
+      "relatedness": null,
+      "gates": {
+        "R1.1": null,
+        "R1.2": null,
+        "X1": null,
+        "X2": null,
+        "X3": null
+      },
+      "recommendation": null,
+      "recommendation_depth": null,
+      "basis": "",
+      "labeler": null,
+      "confirmed": false
+    },
+    "s1-sparda": {
+      "relatedness": null,
+      "gates": {
+        "R1.1": null,
+        "R1.2": null,
+        "X1": null,
+        "X2": null,
+        "X3": null
+      },
+      "recommendation": null,
+      "recommendation_depth": null,
+      "basis": "",
+      "labeler": null,
+      "confirmed": false
+    },
+    "s1-loomkv": {
+      "relatedness": null,
+      "gates": {
+        "R1.1": null,
+        "R1.2": null,
+        "X1": null,
+        "X2": null,
+        "X3": null
+      },
+      "recommendation": null,
+      "recommendation_depth": null,
+      "basis": "",
+      "labeler": null,
+      "confirmed": false
+    },
+    "s2-intentminer-fulltext": {
+      "relatedness": null,
+      "gates": {},
+      "recommendation": null,
+      "recommendation_depth": null,
+      "basis": "",
+      "labeler": null,
+      "confirmed": false
+    },
+    "s2-intentminer-abstract": {
+      "relatedness": null,
+      "gates": {},
+      "recommendation": null,
+      "recommendation_depth": null,
+      "basis": "",
+      "labeler": null,
+      "confirmed": false
+    },
+    "s2-ludius": {
+      "relatedness": null,
+      "gates": {},
+      "recommendation": null,
+      "recommendation_depth": null,
+      "basis": "",
+      "labeler": null,
+      "confirmed": false
+    },
+    "s2-unstable-drone": {
+      "relatedness": null,
+      "gates": {},
+      "recommendation": null,
+      "recommendation_depth": null,
+      "basis": "",
+      "labeler": null,
+      "confirmed": false
+    },
+    "s2-smartlens": {
+      "relatedness": null,
+      "gates": {},
+      "recommendation": null,
+      "recommendation_depth": null,
+      "basis": "",
+      "labeler": null,
+      "confirmed": false
+    },
+    "s2-ml-tool-bench": {
+      "relatedness": null,
+      "gates": {},
+      "recommendation": null,
+      "recommendation_depth": null,
+      "basis": "",
+      "labeler": null,
+      "confirmed": false
+    },
+    "s2-revela": {
+      "relatedness": null,
+      "gates": {},
+      "recommendation": null,
+      "recommendation_depth": null,
+      "basis": "",
+      "labeler": null,
+      "confirmed": false
+    },
+    "s2-eats": {
+      "relatedness": null,
+      "gates": {},
+      "recommendation": null,
+      "recommendation_depth": null,
+      "basis": "",
+      "labeler": null,
+      "confirmed": false
+    },
+    "s2-looking-not-picking": {
+      "relatedness": null,
+      "gates": {},
+      "recommendation": null,
+      "recommendation_depth": null,
+      "basis": "",
+      "labeler": null,
+      "confirmed": false
+    },
+    "s3-fixed-or-deleted": {
+      "relatedness": null,
+      "gates": {
+        "R1.1": null,
+        "R1.2": null,
+        "X1": null
+      },
+      "recommendation": null,
+      "recommendation_depth": null,
+      "basis": "",
+      "labeler": null,
+      "confirmed": false
+    },
+    "fx-alphamath-abstract": {
+      "relatedness": null,
+      "gates": {
+        "R1.1": null
+      },
+      "recommendation": null,
+      "recommendation_depth": null,
+      "basis": "",
+      "labeler": null,
+      "confirmed": false
+    },
+    "fx-alphamath-fulltext": {
+      "relatedness": null,
+      "gates": {
+        "R1.1": null
+      },
+      "recommendation": null,
+      "recommendation_depth": null,
+      "basis": "",
+      "labeler": null,
+      "confirmed": false
+    },
+    "fx-masprm": {
+      "relatedness": null,
+      "gates": {
+        "R1.1": null
+      },
+      "recommendation": null,
+      "recommendation_depth": null,
+      "basis": "",
+      "labeler": null,
+      "confirmed": false
+    },
+    "ho-math-shepherd-abstract": {
+      "relatedness": null,
+      "gates": {
+        "R1.1": null
+      },
+      "recommendation": null,
+      "recommendation_depth": null,
+      "basis": "",
+      "labeler": null,
+      "confirmed": false
+    },
+    "ho-math-shepherd-fulltext": {
+      "relatedness": null,
+      "gates": {
+        "R1.1": null
+      },
+      "recommendation": null,
+      "recommendation_depth": null,
+      "basis": "",
+      "labeler": null,
+      "confirmed": false
+    },
+    "ho-2408-abstract": {
+      "relatedness": null,
+      "gates": {
+        "R1.1": null
+      },
+      "recommendation": null,
+      "recommendation_depth": null,
+      "basis": "",
+      "labeler": null,
+      "confirmed": false
+    },
+    "ho-2408-fulltext": {
+      "relatedness": null,
+      "gates": {
+        "R1.1": null
+      },
+      "recommendation": null,
+      "recommendation_depth": null,
+      "basis": "",
+      "labeler": null,
+      "confirmed": false
+    },
+    "ho-tot-fulltext": {
+      "relatedness": null,
+      "gates": {
+        "R1.1": null
+      },
+      "recommendation": null,
+      "recommendation_depth": null,
+      "basis": "",
+      "labeler": null,
+      "confirmed": false
+    },
+    "ho-2406-fulltext": {
+      "relatedness": null,
+      "gates": {
+        "R1.1": null
+      },
+      "recommendation": null,
+      "recommendation_depth": null,
+      "basis": "",
+      "labeler": null,
+      "confirmed": false
+    }
+  },
+  "corrections": {
+    "ef53db6295b842f9b715007a5dba72ac": {
+      "verdict": null,
+      "basis": ""
+    },
+    "90a4e2281b7a40009ebdf3253f3e11df": {
+      "verdict": null,
+      "basis": ""
+    },
+    "86c9af8e9ea342d4a0657244e60462be": {
+      "verdict": null,
+      "basis": ""
+    },
+    "592a5ade47d44499a87e90447e047411": {
+      "verdict": null,
+      "basis": ""
+    },
+    "53e8f4dc7caf4390b83d03cc8868b213": {
+      "verdict": null,
+      "basis": ""
+    },
+    "0fc5c7b1af0849edb89543c00360a8e6": {
+      "verdict": null,
+      "basis": ""
+    },
+    "2bf43fba9a364b99be1fe415da2666d2": {
+      "verdict": null,
+      "basis": ""
+    },
+    "ce1a531404a948f5ba5fb31a8ca37294": {
+      "verdict": null,
+      "basis": ""
+    },
+    "e8630112c60645a19eb1503817089b6e": {
+      "verdict": null,
+      "basis": ""
+    },
+    "14012b2d7a9942198a46f92050c9201d": {
+      "verdict": null,
+      "basis": ""
+    },
+    "ae869c2c062e4ca4809b069e3b249f60": {
+      "verdict": null,
+      "basis": ""
+    },
+    "09d82b4a80d7436789f5e6ad968ab08c": {
+      "verdict": null,
+      "basis": ""
+    },
+    "dba803090f0e455197d5e7620157cf80": {
+      "verdict": null,
+      "basis": ""
+    },
+    "48976655719a45e4a4eb1e5de2f6ddb9": {
+      "verdict": null,
+      "basis": ""
+    },
+    "be432daf141644049534c260ed7053d5": {
+      "verdict": null,
+      "basis": ""
+    },
+    "f6e9d02bb0a042c6a492545271a0713d": {
+      "verdict": null,
+      "basis": ""
+    },
+    "c23447c01112455c8c5ff3ee25010b7f": {
+      "verdict": null,
+      "basis": ""
+    }
+  }
+}

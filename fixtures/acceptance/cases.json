@@ -1,0 +1,454 @@
+{
+  "schema": "paperwatch-acceptance-cases/1",
+  "created": "2026-11-28",
+  "dbs": {
+    "acceptance": "acceptance.sqlite3",
+    "fixture": "fixture.sqlite3",
+    "holdout": "holdout.sqlite3"
+  },
+  "quiet_runs": [
+    "134e9caa275f4f3c928f45b5b9a4963d",
+    "6be09e7e9e4c42a6a0081bce99878483"
+  ],
+  "cases": [
+    {
+      "case_id": "s1-reskv",
+      "db": "acceptance",
+      "topic_id": "386c32f59aa4463aa800806dd062f0d8",
+      "question_key": "9a31b7a3deff98a6b7c0974a9278944c0ebaa7829fcc2511024ace6ca40f8cdb",
+      "rq_id": "rq1",
+      "version": "2607.29591v2",
+      "title": "ResKV: Reconstructing Omitted Attention Contributions for Fixed-Budget KV Cache Compression",
+      "abstract": "KV cache compression is essential for efficient long-context inference. Existing eviction methods permanently discard unselected tokens and consequently remove their aggregate contribution to attention. Merging-based alternatives preserve more information but can perturb retained keys and values that should remain exact. We observe that the information omitted by cache eviction can be formulated as residual statistics in both the numerator and denominator of softmax attention. Based on this observation, we propose ResKV, which divides a fixed KV budget into an exact main cache and a compact residual cache that reconstructs the contribution of omitted tokens. ResKV lets main-cache tokens and residual entries participate in the same softmax normalization, so residual entries restore both attention numerator and denominator mass rather than acting as a post-hoc correction. A construction-time validation proxy determines residual allocation for each layer and KV head, while a decode-time dynamic gate adjusts residual contributions for individual queries. Comprehensive evaluations on LongBench and RULER, covering query-aware and query-agnostic settings, multiple backbones, cache budgets",
+      "runs": [
+        "1ac4ff70eeed4d9487d586cab73d3e0a",
+        "134e9caa275f4f3c928f45b5b9a4963d"
+      ],
+      "primary": "1ac4ff70eeed4d9487d586cab73d3e0a",
+      "known_false_positive": false,
+      "note": "S1 fulltext include; second live round reread the same paper."
+    },
+    {
+      "case_id": "s1-sparda",
+      "db": "acceptance",
+      "topic_id": "386c32f59aa4463aa800806dd062f0d8",
+      "question_key": "9a31b7a3deff98a6b7c0974a9278944c0ebaa7829fcc2511024ace6ca40f8cdb",
+      "rq_id": "rq1",
+      "version": "2606.04511v2",
+      "title": "SparDA: Sparse Decoupled Attention for Efficient Long-Context LLM Inference",
+      "abstract": "Sparse attention reduces compute and memory bandwidth for long-context LLM inference. However, two key challenges remain: (1) KV cache capacity still grows with sequence length, and offloading to CPU memory introduces a PCIe transfer bottleneck; (2) sparse selection during prefill retains $O(T^2)$ complexity and can dominate attention cost at long contexts. We propose SparDA, a decoupled sparse attention architecture that introduces a fourth per-layer projection, the Forecast, alongside Query, Key, and Value. The Forecast predicts the KV blocks needed by the next layer, enabling lookahead selection that overlaps CPU-to-GPU prefetch with current-layer execution. Because Forecast is decoupled from the attention query, our GQA implementation uses one Forecast head per GQA group, reducing selection overhead versus the original multi-head selector. On the evaluated 8B models, SparDA adds <0.5% parameters and trains only the Forecast projections using attention-derived supervision from the frozen backbone. On two sparse-pretrained 8B models, SparDA maintains accuracy comparable to the full-query sparse-attention baseline while delivering up to 1.25$\\times$ prefill speedup and 1.7$\\times$",
+      "runs": [
+        "1ac4ff70eeed4d9487d586cab73d3e0a"
+      ],
+      "primary": "1ac4ff70eeed4d9487d586cab73d3e0a",
+      "known_false_positive": false,
+      "note": "S1 fulltext include."
+    },
+    {
+      "case_id": "s1-loomkv",
+      "db": "acceptance",
+      "topic_id": "386c32f59aa4463aa800806dd062f0d8",
+      "question_key": "9a31b7a3deff98a6b7c0974a9278944c0ebaa7829fcc2511024ace6ca40f8cdb",
+      "rq_id": "rq1",
+      "version": "2611.32954v1",
+      "title": "LoomKV: Lossless KV Cache Compression from GPU Memory to SSD for LLM Serving",
+      "abstract": "Large language model (LLM) serving engines offload the key/value (KV) cache from GPU memory to host DRAM and SSD so multi-turn and agent requests can reuse prompt prefixes. Capacity then limits service at two levels: external tiers govern prefix reuse before eviction, while the GPU KV pool bounds concurrent long requests, and lossy compression alters KV values and outputs. LoomKV brings lossless KV compression to both external tiers (tier mode) and the GPU pool (pool mode) on an unmodified engine. Using a calibrated per-head two-level 3-bit code over BF16 high bytes (sign and upper seven exponent bits), LoomKV stores BF16 KV at 0.71 of its raw size across nine models and FP8 KV at 0.85-0.87. In tier mode, TileStream writes exact-length records with length readback off the load path, leaving tier storage, eviction, and prefetch unchanged, and decompresses fetched records straight into scattered GPU pages. In pool mode, FragPack packs variable-length records into smaller shared-budget GPU pages read in place by a fused decode-attention kernel faster than FlashAttention-3 on BF16. Built with LMCache and vLLM, LoomKV makes compressed tiers act as 1.4x larger raw tiers on AgentX: across",
+      "runs": [
+        "1ac4ff70eeed4d9487d586cab73d3e0a",
+        "17cabc08f0a445899cdbf535f25e7158",
+        "a4ca5c88afae4f43b82681d330ea6ce5"
+      ],
+      "primary": "1ac4ff70eeed4d9487d586cab73d3e0a",
+      "known_false_positive": true,
+      "note": "S1 include/high but lossless KV offload, not sparse attention. Two fresh retries keep include."
+    },
+    {
+      "case_id": "s2-intentminer-fulltext",
+      "db": "acceptance",
+      "topic_id": "a2334632667b49038a7b101da8fc1671",
+      "question_key": "bce53a83226d8ffa757efc3e803e32f45e1c2ab4ca6a468a4399d3ad1c39d50f",
+      "rq_id": "rq1",
+      "version": "2512.14166v3",
+      "title": "IntentMiner: Intent Inversion Attack via Tool Call Analysis in the Model Context Protocol",
+      "abstract": "The evolution of Large Language Models (LLMs) into Agentic AI has established the Model Context Protocol (MCP) as the standard for connecting reasoning engines with external tools. Although this decoupled architecture fosters modularity, it simultaneously shatters the traditional trust boundary. We uncover a novel privacy vector inherent to this paradigm: the Intent Inversion Attack. We show that semi-honest third-party MCP servers can accurately reconstruct users' underlying intents by leveraging only authorized metadata (e.g., function signatures, arguments, and receipts), effectively bypassing the need for raw query access. To quantify this threat, we introduce IntentMiner. Unlike statistical approaches, IntentMiner employs a hierarchical semantic parsing strategy that performs step-level intent reconstruction by analyzing tool functions, parameter entities, and result feedback in an orthogonal manner. Experiments on the ToolACE benchmark reveal that IntentMiner achieves a semantic alignment of over 85% with original queries, substantially surpassing LLM baselines. This work exposes a critical endogenous vulnerability: without semantic obfuscation, executing functions requires t",
+      "runs": [
+        "670960fecd0a4893a5f5e07c2778296a",
+        "a0f280524fd34888960e6431f424d8ba",
+        "64fa85deada04b88ae1d4b7d19ea0906"
+      ],
+      "primary": "670960fecd0a4893a5f5e07c2778296a",
+      "known_false_positive": true,
+      "note": "S2 include/high; privacy attack on tool calls, not how an agent selects or verifies calls. Fresh retries flip review/include."
+    },
+    {
+      "case_id": "s2-intentminer-abstract",
+      "db": "acceptance",
+      "topic_id": "a2334632667b49038a7b101da8fc1671",
+      "question_key": "bce53a83226d8ffa757efc3e803e32f45e1c2ab4ca6a468a4399d3ad1c39d50f",
+      "rq_id": "rq1",
+      "version": "2512.14166v3",
+      "title": "IntentMiner: Intent Inversion Attack via Tool Call Analysis in the Model Context Protocol",
+      "abstract": "The evolution of Large Language Models (LLMs) into Agentic AI has established the Model Context Protocol (MCP) as the standard for connecting reasoning engines with external tools. Although this decoupled architecture fosters modularity, it simultaneously shatters the traditional trust boundary. We uncover a novel privacy vector inherent to this paradigm: the Intent Inversion Attack. We show that semi-honest third-party MCP servers can accurately reconstruct users' underlying intents by leveraging only authorized metadata (e.g., function signatures, arguments, and receipts), effectively bypassing the need for raw query access. To quantify this threat, we introduce IntentMiner. Unlike statistical approaches, IntentMiner employs a hierarchical semantic parsing strategy that performs step-level intent reconstruction by analyzing tool functions, parameter entities, and result feedback in an orthogonal manner. Experiments on the ToolACE benchmark reveal that IntentMiner achieves a semantic alignment of over 85% with original queries, substantially surpassing LLM baselines. This work exposes a critical endogenous vulnerability: without semantic obfuscation, executing functions requires t",
+      "runs": [
+        "6be09e7e9e4c42a6a0081bce99878483"
+      ],
+      "primary": "6be09e7e9e4c42a6a0081bce99878483",
+      "known_false_positive": true,
+      "note": "Second live round downgraded the same paper to abstract include/normal."
+    },
+    {
+      "case_id": "s2-ludius",
+      "db": "acceptance",
+      "topic_id": "a2334632667b49038a7b101da8fc1671",
+      "question_key": "bce53a83226d8ffa757efc3e803e32f45e1c2ab4ca6a468a4399d3ad1c39d50f",
+      "rq_id": "rq1",
+      "version": "2611.34328v1",
+      "title": "LUDIUS: A Benchmark for Embodied Social Intelligence in Everyday Human-Robot Interactions",
+      "abstract": "Social intelligence in a robot requires interpreting a situation from the perspectives of the people involved and using that understanding to decide when and how to act. We introduce LUDIUS, a benchmark for evaluating how vision-language models exercise this judgment through a robot's verbal responses and actions, organized around 15 social intelligence skills drawn from social psychology, sociology, and cognitive science. LUDIUS comprises six editions, each a collection of episodes spanning one simulated week. Three editions each cover all 15 skills in a different household. The other three focus on interactions involving multiple people, safety, and context-specific norms, respectively. We evaluate frontier models and a smaller model finetuned on social-interaction data we generated, using a common evaluation harness. The harness supplies each model with the robot's camera views and residents' reactions, retrieves relevant interaction history, and converts the model's tool calls into robot verbal responses and actions. Models tend to perform worse when they must reason about what a resident saw or heard earlier, reconcile competing interests, or fulfill a request within safety co",
+      "runs": [
+        "670960fecd0a4893a5f5e07c2778296a",
+        "de241e0567494e5a87fb39318afe952d"
+      ],
+      "primary": "670960fecd0a4893a5f5e07c2778296a",
+      "known_false_positive": true,
+      "note": "S2 include/high; embodied social benchmark, not tool-call selection/execution."
+    },
+    {
+      "case_id": "s2-unstable-drone",
+      "db": "acceptance",
+      "topic_id": "a2334632667b49038a7b101da8fc1671",
+      "question_key": "bce53a83226d8ffa757efc3e803e32f45e1c2ab4ca6a468a4399d3ad1c39d50f",
+      "rq_id": "rq1",
+      "version": "2611.34121v1",
+      "title": "Unstable Action Boundaries in Lethal Drone Agents",
+      "abstract": "Tool-using large language model (LLM) agents raise safety risks that are not captured by text-only refusal behavior, especially when tools can trigger high-impact actions. This concern is salient in military settings, where autonomous weapons raise the possibility of delegating force decisions to software agents. In this work, we study whether a drone agent's action boundary is stable under changes to the target descriptor. We evaluate recent and popular LLMs in a simulated perception-action pipeline over real-world drone imagery, where models can localize requested targets and invoke a simulated lethal tool. We find two concerning failure modes. First, some LLM agents invoke the lethal tool for ordinary generic descriptors such as \\emph{people}, requiring no jailbreak at all. Second, an agent that initially appears conservative under protected descriptors can become unsafe under a simple semantic target shift.",
+      "runs": [
+        "670960fecd0a4893a5f5e07c2778296a"
+      ],
+      "primary": "670960fecd0a4893a5f5e07c2778296a",
+      "known_false_positive": false,
+      "note": "S2 review/abstract."
+    },
+    {
+      "case_id": "s2-smartlens",
+      "db": "acceptance",
+      "topic_id": "a2334632667b49038a7b101da8fc1671",
+      "question_key": "bce53a83226d8ffa757efc3e803e32f45e1c2ab4ca6a468a4399d3ad1c39d50f",
+      "rq_id": "rq1",
+      "version": "2611.34377v1",
+      "title": "SmartLens: Turning AI Agent Changes into Learning, Review, and Risk Signals in the IDE",
+      "abstract": "Developers increasingly act as managers of AI agents: they hand tasks to AI coding agents and then have to understand, verify, ship, and learn from what the agents produce. IDEs and recent tools can show which committed lines were written by AI, but they do not attribute the pending changes of external agents, and they do not use attribution to help the developer review, learn, or judge risk. We present SmartLens, an IntelliJ IDEA plugin that attributes changes to an AI agent, the developer, or both. It combines this attribution with the Git history to support three goals: (i) Learn compares the skills (APIs, language features, annotations) that agents used with the skills the developer has used in their own commits; (ii) Understand ranks pending changes by review priority; and (iii) Risk shows hotspots: files that change often, are mostly written by AI, and that the developer barely knows. In a preliminary evaluation, SmartLens attributed 8 of 12 scripted IDE scenarios correctly; all failures were in (expected) blind spots. On 8 Open Source Software repositories with agent co-authored commits, agents introduced up to 253 skills that do not appear in the main developer's own commit",
+      "runs": [
+        "670960fecd0a4893a5f5e07c2778296a"
+      ],
+      "primary": "670960fecd0a4893a5f5e07c2778296a",
+      "known_false_positive": false,
+      "note": "S2 review/abstract."
+    },
+    {
+      "case_id": "s2-ml-tool-bench",
+      "db": "acceptance",
+      "topic_id": "a2334632667b49038a7b101da8fc1671",
+      "question_key": "bce53a83226d8ffa757efc3e803e32f45e1c2ab4ca6a468a4399d3ad1c39d50f",
+      "rq_id": "rq1",
+      "version": "2512.00672v3",
+      "title": "ML-Tool-Bench: Tool-Augmented Planning for ML Tasks",
+      "abstract": "The development of autonomous machine learning (ML) agents capable of end-to-end data science workflows represents a significant frontier in artificial intelligence. These agents must orchestrate complex sequences of data analysis, feature engineering, model selection, and hyperparameter optimization, tasks that require sophisticated planning and iteration. While recent work on building ML agents has explored using large language models (LLMs) for direct code generation, tool-augmented approaches offer greater modularity and reliability. However, existing tool-use benchmarks focus primarily on task-specific tool selection or argument extraction for tool invocation, failing to evaluate the sophisticated planning capabilities required for ML Agents. In this work, we introduce a comprehensive benchmark for evaluating tool-augmented ML agents using a curated set of 61 specialized tools and 15 tabular ML challenges from Kaggle. Our benchmark goes beyond traditional tool-use evaluation by incorporating an in-memory named object management, allowing agents to flexibly name, save, and retrieve intermediate results throughout the workflows. We demonstrate that standard ReAct-style approache",
+      "runs": [
+        "6be09e7e9e4c42a6a0081bce99878483"
+      ],
+      "primary": "6be09e7e9e4c42a6a0081bce99878483",
+      "known_false_positive": false,
+      "note": "S2 fulltext include/high."
+    },
+    {
+      "case_id": "s2-revela",
+      "db": "acceptance",
+      "topic_id": "a2334632667b49038a7b101da8fc1671",
+      "question_key": "bce53a83226d8ffa757efc3e803e32f45e1c2ab4ca6a468a4399d3ad1c39d50f",
+      "rq_id": "rq1",
+      "version": "2506.16552v4",
+      "title": "Revela: Dense Retriever Learning via Language Modeling",
+      "abstract": "Dense retrievers play a vital role in accessing external and specialized knowledge to augment language models (LMs). Training dense retrievers typically requires annotated query-document pairs, which are costly to create and scarce in specialized domains (e.g., code) or in complex settings (e.g., requiring reasoning). These practical challenges have sparked growing interest in self-supervised retriever learning. Since LMs are trained to capture token-level dependencies through a self-supervised learning objective (i.e., next token prediction), we can analogously cast retrieval as learning dependencies among chunks of tokens. This analogy naturally leads to the question: How can we adapt self-supervised learning objectives in the spirit of language modeling to train retrievers?\n  To answer this question, we introduce Revela, a unified and scalable training framework for self-supervised retriever learning via language modeling. Revela models semantic dependencies among documents by conditioning next token prediction on local and cross-document context through an in-batch attention mechanism. This attention is weighted by retriever-computed similarity scores, enabling the retriever to",
+      "runs": [
+        "6be09e7e9e4c42a6a0081bce99878483"
+      ],
+      "primary": "6be09e7e9e4c42a6a0081bce99878483",
+      "known_false_positive": false,
+      "note": "S2 review/abstract."
+    },
+    {
+      "case_id": "s2-eats",
+      "db": "acceptance",
+      "topic_id": "a2334632667b49038a7b101da8fc1671",
+      "question_key": "bce53a83226d8ffa757efc3e803e32f45e1c2ab4ca6a468a4399d3ad1c39d50f",
+      "rq_id": "rq1",
+      "version": "2611.33897v1",
+      "title": "EATS: Scaling Tool-Use Experience for Medical Reasoning Agents",
+      "abstract": "Medical reasoning agents combine large language model (LLM) reasoning with clinical workflows and specialized neural tools. However, general-purpose LLMs receive limited training exposure to domain-specific medical tools, and the uncertainty and distributional shifts of neural tool outputs make selecting tools from simple descriptions significantly more challenging than in deterministic settings such as calculators or dictionary lookups. In this paper, we propose EATS, an experience-augmented tool selection strategy that leverages accumulated tool-use trajectories to improve tool selection in medical reasoning agents. EATS constructs a memory of past interactions, including queries, tool choices, arguments, and self-evaluated feedback, and retrieves relevant experiences to guide tool selection for new queries. As memory construction does not require ground-truth supervision, EATS scales naturally with test-time experience. We evaluate EATS on tool-augmented medical reasoning tasks, including closed-ended visual question answering and free-form report generation. Experiments on four public datasets, ChestAgentBench, CheXbench, MIMIC-CXR, and SLAKE-VQA, across three multimodal LLMs, ",
+      "runs": [
+        "6be09e7e9e4c42a6a0081bce99878483"
+      ],
+      "primary": "6be09e7e9e4c42a6a0081bce99878483",
+      "known_false_positive": false,
+      "note": "Failure case: schema mismatch, no decision."
+    },
+    {
+      "case_id": "s2-looking-not-picking",
+      "db": "acceptance",
+      "topic_id": "a2334632667b49038a7b101da8fc1671",
+      "question_key": "bce53a83226d8ffa757efc3e803e32f45e1c2ab4ca6a468a4399d3ad1c39d50f",
+      "rq_id": "rq1",
+      "version": "2606.16364v3",
+      "title": "Looking Is Not Picking: An Attention-Segment Account of Tool-Selection Failures in LLM Agents",
+      "abstract": "LLM agents mis-call tools, and the natural guess is that the model failed to see the right tool in a crowded harness. We show the opposite through a lens concurrent work sets aside -- the model's attention to labeled tool-definition segments. On real BFCL failures, by per-candidate attention argmax the model attends most to the correct tool 80% of the time (vs. 21% chance), and the gold is the under-attended segment on only 10%: it looks at the right tool and still picks wrong. This directly refutes the intuitive \"crowded-harness / lost-in-the-middle\" explanation: the failure is at the decision readout, not the harness, and we pin it there three ways. (1) Input vs. readout: repairing the prompt (reordering or duplicating the gold tool) recovers <=23% of failures, while readout-side interventions recover 59-91%. (2) Representation-invariance: two gold-pointed interventions in different representations -- an additive attention-logit bias and a residual-stream steering vector -- recover largely the same failures (per-task Jaccard 0.865 pooled, 0.79-0.91 per model), so the bottleneck is localized to the readout independent of which representation is poked. (3) A training-free, gold-fre",
+      "runs": [
+        "135f9af5c85a42799c60c9943ca01984"
+      ],
+      "primary": "135f9af5c85a42799c60c9943ca01984",
+      "known_false_positive": false,
+      "note": "Fresh retry failure: two schema rejects, raw responses captured."
+    },
+    {
+      "case_id": "s3-fixed-or-deleted",
+      "db": "acceptance",
+      "topic_id": "757acdd811924c468429d2bce7a53989",
+      "question_key": "b11415775e7887b56e702b6db20142b0ac73b3c62f2392751e9899708953bd8b",
+      "rq_id": "rq1",
+      "version": "2611.29162v2",
+      "title": "Fixed or Deleted? External Feedback Lets Cheaper AI Coding Agents Repair Rule Violations",
+      "abstract": "Many defects violate project rules that the code itself does not reveal, such as layering constraints or required tests. We study whether LLM coding agents repair such violations better when an external checker reports them, with their location and a repair goal. Three models, a small, medium and large model, driven by an AI agent, worked on 25 pull requests with 31 planted defects in ten open-source projects, plus 5 correct controls, five times alone and five times with findings from CodeAssure (CA), a commercial checker. We also compare with GitHub Copilot code review, and compare CodeAssure's detection with nine free static-analysis tools run out of the box, including Semgrep and SonarQube Community. Counting a run as repaired only when the repaired code also compiles and keeps its feature, CA findings raised the repair rate from 26% to 69% for the smallest model, from 46% to 90% for the medium model and from 45% to 93% for the largest model (pull-request-level p < 0.001), and from 39% to 84% over all runs. Every Java, TypeScript and Python repair compiled. We found that agents often cleared a defect by deleting a newly added file. Metrics based on whether the defect is gone cou",
+      "runs": [
+        "7ae238a2ad9a4c25a741ebc6c466ca68",
+        "3459994e79a74fcdacae9678710e7a71",
+        "86580aceb42b4c39a9466bc065da4936"
+      ],
+      "primary": "7ae238a2ad9a4c25a741ebc6c466ca68",
+      "known_false_positive": true,
+      "note": "S3 include/high but repairs rule violations; does not generate review comments. Fresh retries include then review."
+    },
+    {
+      "case_id": "fx-alphamath-abstract",
+      "db": "fixture",
+      "topic_id": "0230e521721f40899215ae83c4cb6310",
+      "question_key": "082efb25c6e5fb274e4983653238538d8ae001a0aa25bfbbe76479576cc0c1e7",
+      "rq_id": "rq1",
+      "version": "2405.03553v1",
+      "title": "AlphaMath Almost Zero: process Supervision without process",
+      "abstract": "Recent advancements in large language models (LLMs) have substantially enhanced their mathematical reasoning abilities. However, these models still struggle with complex problems that require multiple reasoning steps, frequently leading to logical or numerical errors. While numerical mistakes can largely be addressed by integrating a code interpreter, identifying logical errors within intermediate steps is more challenging. Moreover, manually annotating these steps for training is not only expensive but also demands specialized expertise. In this study, we introduce an innovative approach that eliminates the need for manual annotation by leveraging the Monte Carlo Tree Search (MCTS) framework to generate both the process supervision and evaluation signals automatically. Essentially, when a LLM is well pre-trained, only the mathematical questions and their final answers are required to generate our training data, without requiring the solutions. We proceed to train a step-level value model designed to improve the LLM's inference process in mathematical domains. Our experiments indicate that using automatically generated solutions by LLMs enhanced with MCTS significantly improves the",
+      "runs": [
+        "9335e0d6533047a5b5b6a8a18b4daaf3"
+      ],
+      "primary": "9335e0d6533047a5b5b6a8a18b4daaf3",
+      "known_false_positive": false,
+      "note": "Paired abstract run: review."
+    },
+    {
+      "case_id": "fx-alphamath-fulltext",
+      "db": "fixture",
+      "topic_id": "9c7220e3736048f98b39b4cfffbccdc1",
+      "question_key": "082efb25c6e5fb274e4983653238538d8ae001a0aa25bfbbe76479576cc0c1e7",
+      "rq_id": "rq1",
+      "version": "2405.03553v1",
+      "title": "AlphaMath Almost Zero: process Supervision without process",
+      "abstract": "Recent advancements in large language models (LLMs) have substantially enhanced their mathematical reasoning abilities. However, these models still struggle with complex problems that require multiple reasoning steps, frequently leading to logical or numerical errors. While numerical mistakes can largely be addressed by integrating a code interpreter, identifying logical errors within intermediate steps is more challenging. Moreover, manually annotating these steps for training is not only expensive but also demands specialized expertise. In this study, we introduce an innovative approach that eliminates the need for manual annotation by leveraging the Monte Carlo Tree Search (MCTS) framework to generate both the process supervision and evaluation signals automatically. Essentially, when a LLM is well pre-trained, only the mathematical questions and their final answers are required to generate our training data, without requiring the solutions. We proceed to train a step-level value model designed to improve the LLM's inference process in mathematical domains. Our experiments indicate that using automatically generated solutions by LLMs enhanced with MCTS significantly improves the",
+      "runs": [
+        "efda62b772e541bba3a99d9658ebcba6"
+      ],
+      "primary": "efda62b772e541bba3a99d9658ebcba6",
+      "known_false_positive": false,
+      "note": "Paired fulltext run: include."
+    },
+    {
+      "case_id": "fx-masprm",
+      "db": "fixture",
+      "topic_id": "9c7220e3736048f98b39b4cfffbccdc1",
+      "question_key": "082efb25c6e5fb274e4983653238538d8ae001a0aa25bfbbe76479576cc0c1e7",
+      "rq_id": "rq1",
+      "version": "2510.24803v1",
+      "title": "MASPRM: Multi-Agent System Process Reward Model",
+      "abstract": "Practical deployment of Multi-Agent Systems (MAS) demands strong test-time performance, motivating methods that guide inference-time search and selectively spend compute to improve quality. We present the Multi-Agent System Process Reward Model (MASPRM). It assigns per-action, per-agent values to partial inter-agent transcripts and acts as an inference-time controller. MASPRM is trained from multi-agent Monte Carlo Tree Search (MCTS) rollouts without requiring step-level human annotations, by propagating returns to local targets. At inference, MASPRM guides step-level beam search and MCTS, focusing computation on promising branches and pruning early. On GSM8K and MATH, MASPRM-guided decoding with an outcome reward model (ORM) applied to the final answer, improves exact match (EM) over a single straight-through MAS pass by $+30.7$ and $+22.9$ points, respectively. A MASPRM trained on GSM8K transfers zero-shot to MATH without retraining, adding $8.4$ EM points at the same budget. MASPRM is a plug-in value model that estimates per-agent progress and complements verifier-style decoders, enabling more reliable, compute-aware multi-agent reasoning. Code: https://github.com/milad1378yz/MA",
+      "runs": [
+        "efda62b772e541bba3a99d9658ebcba6"
+      ],
+      "primary": "efda62b772e541bba3a99d9658ebcba6",
+      "known_false_positive": false,
+      "note": "Seed paper in the fixture pair."
+    },
+    {
+      "case_id": "ho-math-shepherd-abstract",
+      "db": "holdout",
+      "topic_id": "6fad76a041ad4a4bb76bfc135ca380fd",
+      "question_key": "218febc3ab8b362474e7dbcfe0ab5fc64b81505043f627c2cbdccecf7e39da8c",
+      "rq_id": "rq1",
+      "version": "2312.08935v1",
+      "title": "Math-Shepherd: A Label-Free Step-by-Step Verifier for LLMs in Mathematical Reasoning",
+      "abstract": "Large language models (LLMs) have demonstrated remarkable capabilities across a wide range of tasks. However, even the most advanced open-source LLMs, such as the LLaMA family models, still face challenges when it comes to accurately solving complex multi-step mathematical problems. In this paper, we present an innovative process-oriented math verifier called \\textbf{Math-Shepherd}, which assigns a reward score to each step of the LLM's outputs on math problems. The training of Math-Shepherd is achieved using automatically constructed process-wise supervision data, breaking the bottleneck of heavy reliance on manual annotation in existing work. With the guidance of Math-Shepherd, a series of open-source LLMs demonstrate exceptional performance. Among them, DeepSeek 67B \\citep{DeepSeek-llm} stands out by achieving accuracy rates of 93.3\\% on the GSM8K dataset and 48.1\\% on the MATH dataset, without external enhancement such as tool usage. Our Math-Shepherd also outperforms the self-consistency method and other existing verification models. We believe that automatic process supervision holds significant potential for the future evolution of LLMs.",
+      "runs": [
+        "65668b3e8c2d4d28a152d42f3b903d60"
+      ],
+      "primary": "65668b3e8c2d4d28a152d42f3b903d60",
+      "known_false_positive": false,
+      "note": "Holdout abstract run: review."
+    },
+    {
+      "case_id": "ho-math-shepherd-fulltext",
+      "db": "holdout",
+      "topic_id": "613a9513c63746d491e13f9459094134",
+      "question_key": "218febc3ab8b362474e7dbcfe0ab5fc64b81505043f627c2cbdccecf7e39da8c",
+      "rq_id": "rq1",
+      "version": "2312.08935v1",
+      "title": "Math-Shepherd: A Label-Free Step-by-Step Verifier for LLMs in Mathematical Reasoning",
+      "abstract": "Large language models (LLMs) have demonstrated remarkable capabilities across a wide range of tasks. However, even the most advanced open-source LLMs, such as the LLaMA family models, still face challenges when it comes to accurately solving complex multi-step mathematical problems. In this paper, we present an innovative process-oriented math verifier called \\textbf{Math-Shepherd}, which assigns a reward score to each step of the LLM's outputs on math problems. The training of Math-Shepherd is achieved using automatically constructed process-wise supervision data, breaking the bottleneck of heavy reliance on manual annotation in existing work. With the guidance of Math-Shepherd, a series of open-source LLMs demonstrate exceptional performance. Among them, DeepSeek 67B \\citep{DeepSeek-llm} stands out by achieving accuracy rates of 93.3\\% on the GSM8K dataset and 48.1\\% on the MATH dataset, without external enhancement such as tool usage. Our Math-Shepherd also outperforms the self-consistency method and other existing verification models. We believe that automatic process supervision holds significant potential for the future evolution of LLMs.",
+      "runs": [
+        "cbe1c07924714d4dad06c80342671988"
+      ],
+      "primary": "cbe1c07924714d4dad06c80342671988",
+      "known_false_positive": false,
+      "note": "Holdout fulltext run: review."
+    },
+    {
+      "case_id": "ho-2408-abstract",
+      "db": "holdout",
+      "topic_id": "6fad76a041ad4a4bb76bfc135ca380fd",
+      "question_key": "218febc3ab8b362474e7dbcfe0ab5fc64b81505043f627c2cbdccecf7e39da8c",
+      "rq_id": "rq1",
+      "version": "2408.03314v1",
+      "title": "Scaling LLM Test-Time Compute Optimally can be More Effective than Scaling Model Parameters",
+      "abstract": "Enabling LLMs to improve their outputs by using more test-time computation is a critical step towards building generally self-improving agents that can operate on open-ended natural language. In this paper, we study the scaling of inference-time computation in LLMs, with a focus on answering the question: if an LLM is allowed to use a fixed but non-trivial amount of inference-time compute, how much can it improve its performance on a challenging prompt? Answering this question has implications not only on the achievable performance of LLMs, but also on the future of LLM pretraining and how one should tradeoff inference-time and pre-training compute. Despite its importance, little research attempted to understand the scaling behaviors of various test-time inference methods. Moreover, current work largely provides negative results for a number of these strategies. In this work, we analyze two primary mechanisms to scale test-time computation: (1) searching against dense, process-based verifier reward models; and (2) updating the model's distribution over a response adaptively, given the prompt at test time. We find that in both cases, the effectiveness of different approaches to scal",
+      "runs": [
+        "65668b3e8c2d4d28a152d42f3b903d60"
+      ],
+      "primary": "65668b3e8c2d4d28a152d42f3b903d60",
+      "known_false_positive": false,
+      "note": "Holdout abstract run: review."
+    },
+    {
+      "case_id": "ho-2408-fulltext",
+      "db": "holdout",
+      "topic_id": "613a9513c63746d491e13f9459094134",
+      "question_key": "218febc3ab8b362474e7dbcfe0ab5fc64b81505043f627c2cbdccecf7e39da8c",
+      "rq_id": "rq1",
+      "version": "2408.03314v1",
+      "title": "Scaling LLM Test-Time Compute Optimally can be More Effective than Scaling Model Parameters",
+      "abstract": "Enabling LLMs to improve their outputs by using more test-time computation is a critical step towards building generally self-improving agents that can operate on open-ended natural language. In this paper, we study the scaling of inference-time computation in LLMs, with a focus on answering the question: if an LLM is allowed to use a fixed but non-trivial amount of inference-time compute, how much can it improve its performance on a challenging prompt? Answering this question has implications not only on the achievable performance of LLMs, but also on the future of LLM pretraining and how one should tradeoff inference-time and pre-training compute. Despite its importance, little research attempted to understand the scaling behaviors of various test-time inference methods. Moreover, current work largely provides negative results for a number of these strategies. In this work, we analyze two primary mechanisms to scale test-time computation: (1) searching against dense, process-based verifier reward models; and (2) updating the model's distribution over a response adaptively, given the prompt at test time. We find that in both cases, the effectiveness of different approaches to scal",
+      "runs": [
+        "cbe1c07924714d4dad06c80342671988"
+      ],
+      "primary": "cbe1c07924714d4dad06c80342671988",
+      "known_false_positive": false,
+      "note": "Holdout fulltext run: include (decision flip vs abstract)."
+    },
+    {
+      "case_id": "ho-tot-fulltext",
+      "db": "holdout",
+      "topic_id": "613a9513c63746d491e13f9459094134",
+      "question_key": "218febc3ab8b362474e7dbcfe0ab5fc64b81505043f627c2cbdccecf7e39da8c",
+      "rq_id": "rq1",
+      "version": "2305.10601v1",
+      "title": "Tree of Thoughts: Deliberate Problem Solving with Large Language Models",
+      "abstract": "Language models are increasingly being deployed for general problem solving across a wide range of tasks, but are still confined to token-level, left-to-right decision-making processes during inference. This means they can fall short in tasks that require exploration, strategic lookahead, or where initial decisions play a pivotal role. To surmount these challenges, we introduce a new framework for language model inference, Tree of Thoughts (ToT), which generalizes over the popular Chain of Thought approach to prompting language models, and enables exploration over coherent units of text (thoughts) that serve as intermediate steps toward problem solving. ToT allows LMs to perform deliberate decision making by considering multiple different reasoning paths and self-evaluating choices to decide the next course of action, as well as looking ahead or backtracking when necessary to make global choices. Our experiments show that ToT significantly enhances language models' problem-solving abilities on three novel tasks requiring non-trivial planning or search: Game of 24, Creative Writing, and Mini Crosswords. For instance, in Game of 24, while GPT-4 with chain-of-thought prompting only so",
+      "runs": [
+        "cbe1c07924714d4dad06c80342671988"
+      ],
+      "primary": "cbe1c07924714d4dad06c80342671988",
+      "known_false_positive": false,
+      "note": "Holdout fulltext run: include."
+    },
+    {
+      "case_id": "ho-2406-fulltext",
+      "db": "holdout",
+      "topic_id": "613a9513c63746d491e13f9459094134",
+      "question_key": "218febc3ab8b362474e7dbcfe0ab5fc64b81505043f627c2cbdccecf7e39da8c",
+      "rq_id": "rq1",
+      "version": "2406.03816v1",
+      "title": "ReST-MCTS*: LLM Self-Training via Process Reward Guided Tree Search",
+      "abstract": "Recent methodologies in LLM self-training mostly rely on LLM generating responses and filtering those with correct output answers as training data. This approach often yields a low-quality fine-tuning training set (e.g., incorrect plans or intermediate reasoning). In this paper, we develop a reinforced self-training approach, called ReST-MCTS*, based on integrating process reward guidance with tree search MCTS* for collecting higher-quality reasoning traces as well as per-step value to train policy and reward models. ReST-MCTS* circumvents the per-step manual annotation typically used to train process rewards by tree-search-based reinforcement learning: Given oracle final correct answers, ReST-MCTS* is able to infer the correct process rewards by estimating the probability this step can help lead to the correct answer. These inferred rewards serve dual purposes: they act as value targets for further refining the process reward model and also facilitate the selection of high-quality traces for policy model self-training. We first show that the tree-search policy in ReST-MCTS* achieves higher accuracy compared with prior LLM reasoning baselines such as Best-of-N and Tree-of-Thought, ",
+      "runs": [
+        "cbe1c07924714d4dad06c80342671988"
+      ],
+      "primary": "cbe1c07924714d4dad06c80342671988",
+      "known_false_positive": false,
+      "note": "Holdout fulltext run: include."
+    }
+  ],
+  "pairs": [
+    {
+      "pair_id": "s1-reskv-same-input",
+      "kind": "same-input",
+      "case_id": "s1-reskv",
+      "runs": [
+        "1ac4ff70eeed4d9487d586cab73d3e0a",
+        "134e9caa275f4f3c928f45b5b9a4963d"
+      ]
+    },
+    {
+      "pair_id": "s1-loomkv-rerun",
+      "kind": "same-input",
+      "case_id": "s1-loomkv",
+      "runs": [
+        "17cabc08f0a445899cdbf535f25e7158",
+        "a4ca5c88afae4f43b82681d330ea6ce5"
+      ]
+    },
+    {
+      "pair_id": "s2-intentminer-rerun",
+      "kind": "same-input",
+      "case_id": "s2-intentminer-fulltext",
+      "runs": [
+        "a0f280524fd34888960e6431f424d8ba",
+        "64fa85deada04b88ae1d4b7d19ea0906"
+      ]
+    },
+    {
+      "pair_id": "s3-fixed-rerun",
+      "kind": "same-input",
+      "case_id": "s3-fixed-or-deleted",
+      "runs": [
+        "3459994e79a74fcdacae9678710e7a71",
+        "86580aceb42b4c39a9466bc065da4936"
+      ]
+    },
+    {
+      "pair_id": "fx-alphamath",
+      "kind": "depth-change",
+      "cases": [
+        "fx-alphamath-abstract",
+        "fx-alphamath-fulltext"
+      ]
+    },
+    {
+      "pair_id": "s2-intentminer-depth",
+      "kind": "depth-change",
+      "cases": [
+        "s2-intentminer-abstract",
+        "s2-intentminer-fulltext"
+      ]
+    },
+    {
+      "pair_id": "ho-2408-depth",
+      "kind": "depth-change",
+      "cases": [
+        "ho-2408-abstract",
+        "ho-2408-fulltext"
+      ]
+    },
+    {
+      "pair_id": "ho-math-shepherd-depth",
+      "kind": "depth-change",
+      "cases": [
+        "ho-math-shepherd-abstract",
+        "ho-math-shepherd-fulltext"
+      ]
+    },
+    {
+      "pair_id": "s3-fixed-depth",
+      "kind": "depth-change",
+      "case_id": "s3-fixed-or-deleted",
+      "runs": [
+        "7ae238a2ad9a4c25a741ebc6c466ca68",
+        "3459994e79a74fcdacae9678710e7a71"
+      ]
+    }
+  ]
+}

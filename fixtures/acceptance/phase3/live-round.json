@@ -1,0 +1,16 @@
+{
+  "runs": [
+    {
+      "attempt": 1,
+      "run": "a1289fb95f9e4920996b35a86aadbc72",
+      "status": "partial",
+      "started": "2026-11-29T02:33:46.940775+00:00",
+      "ended": "2026-11-29T02:35:33.877348+00:00",
+      "requests": 20,
+      "cost": "0.0306096",
+      "errors": 1,
+      "resolved": 0,
+      "corrections": {}
+    }
+  ]
+}

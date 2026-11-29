@@ -67,10 +67,15 @@ def passages(store, topic_id, topic, question):
                 candidates[key] = (score, dict(version=version, title=title, field=ev.get("field"),
                     page=page+1 if page is not None else None, evidence_id=ev["id"],
                     quote=ev["quote"][:1000], source_url=url, statement=statement,
-                    decision=result.get("decision"), priority=result.get("priority")))
+                    decision=result.get("decision"), priority=result.get("priority"),
+                    relation=result.get("relatedness") or {},
+                    recommendation=result.get("recommendation") or {},
+                    depth=(result.get("reading") or {}).get("level")))
     # Give other papers room in the model context, even for broad reading recommendations.
     selected, per_paper = [], {}
-    for _, source in sorted(candidates.values(), key=lambda item: -item[0]):
+    for _, source in sorted(candidates.values(),
+                            key=lambda item: (-item[0],
+                                              item[1].get("depth") != "fulltext")):
         count = per_paper.get(source["version"], 0)
         if count < 4:
             selected.append(source)
@@ -87,7 +92,9 @@ def insufficient(gap):
 async def compose(gateway, question, sources):
     if not sources:
         return insufficient("当前课题尚无可引用的已核查论文片段。请先完成一轮论文研究。")
-    records = [{"ref": i, **{k: s[k] for k in ("title", "version", "statement", "decision", "priority", "quote")}}
+    records = [{"ref": i, **{k: s[k] for k in ("title", "version", "statement", "decision",
+                                               "priority", "quote", "relation",
+                                               "recommendation", "depth")}}
                for i, s in enumerate(sources, 1)]
     draft = await gateway.ask("qa_answer",
         "Answer the question in Chinese, only using numbered excerpts. Cite ref numbers per point. "

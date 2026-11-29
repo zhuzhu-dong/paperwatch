@@ -4,13 +4,15 @@ import time
 from datetime import UTC, datetime
 from decimal import ROUND_CEILING, Decimal
 
+from . import contract, memory
 from .discovery import discover, exact, fixtures, query_key, query_text, run_queries
 from .domain import (READING_FIELDS, Paper, PlannerQuery, StateDraft, TopicDraft)
 from .matrix import build as build_matrix
 from .planner import plan_run, rank, tokens as plan_tokens
 from .research import abstract_card, compare, investigate, reserve, triage
-from .storage import (Checkpointer, current_questions, dump, new_id, now_iso,
-                      paper_key, question_key)
+from .storage import (Checkpointer, current_questions, depth_rank, dump,
+                      new_id, now_iso, paper_key, pick_best, question_key,
+                      reading_level)
 from .tools import Auth, Gateway, Limit, Model, ToolError
 
 
@@ -25,11 +27,12 @@ class Application:
         self.stops = {}
         self.reconciled = store.reconcile()
 
-    def start(self, topic_id, mode, target=None, revision=None):
+    def start(self, topic_id, mode, target=None, revision=None, use_fixture=None):
         if revision is None:
             revision, topic = self.store.topic(topic_id)
         else:
             topic = self.store.revision(topic_id, revision)
+        warnings = contract.soft_conflicts(topic)
         active = self.store.rows("SELECT id,topic,mode FROM runs WHERE status='running'")
         if active:
             if active[0]["mode"] == "topic_qa":
@@ -44,8 +47,11 @@ class Application:
         self.store.execute(
             "INSERT INTO runs(id,topic,revision,mode,status,started) VALUES(?,?,?,?,?,?)",
             (run, topic_id, revision, mode, "running", now_iso()))
+        if warnings:
+            self.store.event(run, "contract_warning", warnings=warnings)
         self.tasks[run] = asyncio.create_task(self.run(run, topic_id, revision, topic, mode,
-                                                      target, model))
+                                                      target, model,
+                                                      use_fixture=use_fixture))
         self.tasks[run].add_done_callback(lambda _: self.tasks.pop(run, None))
         return run
 
@@ -84,8 +90,12 @@ class Application:
             "explanatory detail as priority, never as requirements. In exploratory mode "
             "leave requirements empty unless the user states a hard gate. Describe "
             "substantively related adjacent work in relevance_criteria. Move tentative "
-            "preferences to pending_confirmations. Keep RQ-specific scope in its requirements; "
-            "use exclusions only for explicit exclusions that apply to the entire topic. "
+            "preferences to pending_confirmations. Also return scope_contracts: one entry per "
+            "RQ with rq_id, a narrow central_concept (the one capability that distinguishes a "
+            "core paper from adjacent work), allowed_adjacent families, excluded_families, and "
+            "central_rules naming the decisive requirement IDs for that RQ (for example R1.2). "
+            "Keep central_concept short and consistent with relevance_criteria and requirements. "
+            "Use exclusions only for explicit exclusions that apply to the entire topic. "
             "Also propose a short topic name (name); 1-4 arXiv category codes that best fit "
             "the field (suggested_categories, e.g. cs.AI, math.OC, q-fin.ST; leave empty if "
             "arXiv has no matching category); and a lookback window in days from 1 to 30 suited "
@@ -95,17 +105,19 @@ class Application:
             {"intent": intent, "background": background}, TopicDraft)
             status = "completed"
             return result, {"draft_id": draft_id, "cost": str(gateway.cost),
-                            "requests": gateway.requests}
+                            "requests": gateway.requests,
+                            "warnings": contract.soft_conflicts(result)}
         finally:
             self.store.execute(
                 "UPDATE runs SET status=?, ended=CURRENT_TIMESTAMP WHERE id=?",
                 (status, draft_id))
 
     async def run(self, run, topic_id, revision, topic, mode, target, model,
-                  abstract_only=False):
+                  abstract_only=False, use_fixture=None):
         store = self.store
         gateway = Gateway(store, run, topic, model)
-        gateway.use_fixture = mode == "fixture"
+        gateway.use_fixture = ((mode == "fixture") if use_fixture is None
+                               else use_fixture)
         if mode == "live":
             gateway.final_reserve = 3
         fixed_source = fixtures if gateway.use_fixture else exact
@@ -115,6 +127,8 @@ class Application:
         sources = {}
         questions_map = current_questions(topic)
         survey_key = question_key(questions_map)
+        scope_key = contract.scope_key(topic)
+        scope_contracts = [item.model_dump() for item in topic.scope_contracts]
         cycle = None
         if mode == "live":
             cycle = store.open_cycle(topic_id, survey_key, topic.cycle_cost)
@@ -131,6 +145,7 @@ class Application:
             version_results[paper.version] = state
             return store.item(run, paper.version, state, {
                 "paper": paper.model_dump(), "questions": questions_map, **details,
+                "scope_key": scope_key, "scope_contracts": scope_contracts,
                 "discovery_sources": sources.get(paper.version, []),
             })
 
@@ -206,7 +221,8 @@ class Application:
                 if mode == "live" and not seed:
                     prior_facts = store.prior_facts(topic_id, survey_key, paper.version,
                                                     exclude_run=run,
-                                                    questions=questions_map)
+                                                    questions=questions_map,
+                                                    scope_key=scope_key)
                     checkpointer = Checkpointer(
                         store, topic_id, survey_key,
                         gateway.model.name if gateway.model else model.name)
@@ -254,6 +270,7 @@ class Application:
 
         try:
             gateway.event("run_started", mode=mode, revision=revision, model=model.name,
+                          scope=scope_key,
                           input_rate=str(model.input_rate), output_rate=str(model.output_rate))
             available = {f["version"] for f in store.history(topic_id, topic)}
             seed_ids = list(dict.fromkeys(s for s in topic.seeds if s not in available))
@@ -282,6 +299,7 @@ class Application:
             final_stop = None
             executed = []
             seen_keys = {query_key(question) for question in topic.queries}
+            base, expanded, pending_papers = {}, {}, {}
             if mode == "live":
                 for row in store.tasks(topic_id, survey_key, "pending", limit=20):
                     store.update_task(row["id"], state="active", run=run)
@@ -370,14 +388,17 @@ class Application:
                 gateway.event("no_candidates")
             def reuse_candidate(paper):
                 prior = store.rows("""
-                    SELECT i.result,i.run,m.question_key AS meta_key FROM items i
+                    SELECT i.result,i.run,m.question_key AS meta_key,
+                           i.rowid AS rowid,ir.level AS level FROM items i
                     JOIN runs r ON r.id=i.run
                     LEFT JOIN item_meta m ON m.run=i.run AND m.version=i.version
+                    LEFT JOIN item_reading ir ON ir.run=i.run AND ir.version=i.version
                     WHERE i.version=? AND r.topic=? AND r.mode=?
                     AND i.status='verified' AND (m.question_key=? OR m.question_key IS NULL)
                     ORDER BY i.rowid DESC
                 """, (paper.version, topic_id, mode, question_key(questions_map))) \
                     if mode != "retry" else []
+                candidates = []
                 for row in prior:
                     cached = json.loads(row["result"])
                     # Reuse only results from the same survey and the same model.
@@ -385,13 +406,17 @@ class Application:
                         continue
                     if cached.get("paper") != paper.model_dump():
                         continue
+                    if cached.get("scope_key") != scope_key:
+                        continue
                     started = store.rows("SELECT data FROM events WHERE run=? AND "
                                          "stage='run_started' ORDER BY id LIMIT 1",
                                          (row["run"],))
                     prior_model = json.loads(started[0]["data"]).get("model") if started else None
                     if prior_model == model.name:
-                        return cached
-                return None
+                        candidates.append({"version": paper.version, "result": cached,
+                                           "level": row["level"], "rowid": row["rowid"]})
+                best = pick_best(candidates, key=lambda entry: entry["version"])
+                return best[paper.version]["result"] if paper.version in best else None
 
             ranked, reused = [], []
             fresh = {}
@@ -403,6 +428,16 @@ class Application:
                     reused.append((paper, reused_prior))
                     continue
                 fresh[paper.version] = paper
+
+            def emit_posture():
+                gateway.event("run_posture", mode=mode, fresh=len(fresh),
+                              reused=len(reused),
+                              new_base=sum(1 for version in fresh if version in base),
+                              new_expanded=sum(1 for version in fresh if version in expanded),
+                              task_read=len(task_read), pending=len(pending_papers))
+
+            if mode != "live":
+                emit_posture()
             if mode == "live":
                 papers_by_version = {**pending_papers, **base, **expanded}
                 task_papers = {}
@@ -410,7 +445,8 @@ class Application:
                     if version in papers_by_version or version in fresh:
                         continue
                     prior = store.prior_result(topic_id, survey_key, paper_key(version),
-                                               exclude_run=run, questions=questions_map)
+                                               exclude_run=run, questions=questions_map,
+                                               scope_key=scope_key)
                     if not prior or not isinstance(prior["result"].get("paper"), dict):
                         continue
                     try:
@@ -420,6 +456,7 @@ class Application:
                         continue
                 papers_by_version.update(task_papers)
                 fresh.update(task_papers)
+                emit_posture()
                 ingest = {}
                 for index, version in enumerate(expanded):
                     if version in fresh:
@@ -704,7 +741,7 @@ class Application:
                 try:
                     matrix_data = await build_matrix(
                         gateway, store, run, topic, topic_id, snapshot,
-                        abstract_only=abstract_only)
+                        abstract_only=abstract_only, scope_key=scope_key)
                 except Auth:
                     raise
                 except asyncio.CancelledError:
@@ -810,22 +847,51 @@ STATE_INSTRUCTION = (
     "Summarize the current research understanding for each configured RQ using only the "
     "provided verified results and prior state. Do not add facts, papers, requirements or "
     "new questions. resolved_questions may only repeat open questions listed in "
-    "prior_state for that RQ; leave it empty when uncertain. changes must be short "
-    "statements about new, refuted or converged understanding. confidence is a judgment "
-    "of how well the verified evidence covers the RQ.")
+    "prior_state for that RQ; leave it empty when uncertain. For every resolved question, "
+    "set resolved_fact_ids to fact ids copied exactly from supported_facts for that RQ; if "
+    "you cannot cite a supported fact, do not claim the resolution. Never resolve an RQ "
+    "whose current coverage has no papers or facts. changes must be short statements about "
+    "new, refuted or converged understanding. confidence is a judgment of how well the "
+    "verified evidence covers the RQ.")
+
+
+def _run_supported_facts(store, run):
+    """This run's decision-basis facts, grouped by RQ (seeds excluded)."""
+    facts = {}
+    for row in store.results(run):
+        if row["status"] != "verified":
+            continue
+        result = row["result"]
+        if result.get("origin") == "seed":
+            continue
+        version = (result.get("paper") or {}).get("version")
+        if not version:
+            continue
+        for fact in result.get("facts") or []:
+            fact_id = fact.get("id")
+            if not fact_id or not fact.get("decision_basis"):
+                continue
+            for rq_id in fact.get("rq_ids") or []:
+                facts.setdefault(rq_id, {})[fact_id] = {
+                    "id": fact_id, "version": version,
+                    "statement": (fact.get("statement") or "")[:200],
+                    "decision_basis": bool(fact.get("decision_basis")),
+                }
+    return facts
 
 
 def _latest_results(store, topic, topic_id, survey_key):
     questions = current_questions(topic)
     excluded = store.excluded_papers(topic_id, topic)
-    latest = {}
+    entries = []
     for row in store.rows("""
-        SELECT i.run,i.version,i.result,m.question_key AS meta_key FROM items i
+        SELECT i.run,i.version,i.result,i.rowid AS rowid,ir.level AS level,
+               m.question_key AS meta_key FROM items i
         JOIN runs r ON r.id=i.run
         LEFT JOIN item_meta m ON m.run=i.run AND m.version=i.version
+        LEFT JOIN item_reading ir ON ir.run=i.run AND ir.version=i.version
         WHERE r.topic=? AND i.status='verified'
           AND (m.question_key=? OR m.question_key IS NULL)
-        ORDER BY i.rowid DESC
     """, (topic_id, survey_key)):
         try:
             result = json.loads(row["result"])
@@ -836,22 +902,23 @@ def _latest_results(store, topic, topic_id, survey_key):
         if row["meta_key"] is None and result.get("questions") != questions:
             continue
         key = paper_key(row["version"])
-        if key in latest or key in excluded:
+        if key in excluded:
             continue
-        latest[key] = {"run": row["run"], "version": row["version"], "result": result}
-    return latest
+        entries.append({"run": row["run"], "version": row["version"],
+                        "result": result, "level": row["level"],
+                        "rowid": row["rowid"]})
+    return pick_best(entries, key=lambda entry: paper_key(entry["version"]))
 
 
 def record_corrections(store, gateway, run, topic, topic_id, survey_key):
     """Deterministic same-paper belief changes plus model-declared supersedes."""
     questions = current_questions(topic)
+    scope_key = contract.scope_key(topic)
     reused = {json.loads(row["data"]).get("version") for row in store.rows(
         "SELECT data FROM events WHERE run=? AND stage='facts_reused'", (run,))}
-    count = 0
-
+    queued = []
+    order = 0
     for row in store.results(run):
-        if count >= 20:
-            break
         if row["status"] != "verified":
             continue
         result = row["result"]
@@ -862,50 +929,52 @@ def record_corrections(store, gateway, run, topic, topic_id, survey_key):
         if not version:
             continue
         prior = store.prior_result(topic_id, survey_key, paper_key(version),
-                                   exclude_run=run, questions=questions)
+                                   exclude_run=run, questions=questions,
+                                   scope_key=scope_key)
         if not prior:
             continue
         before = prior["result"]
-
-        def add(kind, field, old, new, fact_ids=()):
-            nonlocal count
-            if count >= 20 or old == new:
-                return
-            store.add_correction(run, topic_id, survey_key, version, kind, field,
-                                 "" if old is None else str(old)[:300],
-                                 "" if new is None else str(new)[:300], fact_ids)
-            gateway.event("correction", version=version, kind=kind, field=field)
-            count += 1
-
-        add("decision", "decision", before.get("decision"), result.get("decision"))
-        add("priority", "priority", before.get("priority"), result.get("priority"))
-        old_rel = {m.get("id"): m.get("verdict") for m in before.get("relevance", [])}
-        new_rel = {m.get("id"): m.get("verdict") for m in result.get("relevance", [])}
-        for rq_id in sorted(set(old_rel) | set(new_rel)):
-            add("relevance", rq_id, old_rel.get(rq_id), new_rel.get(rq_id))
-        old_rules, new_rules = before.get("rules", {}), result.get("rules", {})
-        for rule_id in sorted(set(old_rules) | set(new_rules)):
-            add("rule", rule_id, old_rules.get(rule_id), new_rules.get(rule_id))
-        old_fields = (before.get("reading") or {}).get("fields") or {}
-        new_fields = (result.get("reading") or {}).get("fields") or {}
-        for name in READING_FIELDS:
-            old_field, new_field = old_fields.get(name) or {}, new_fields.get(name) or {}
-            add("card", name, old_field.get("text") or old_field.get("status"),
-                new_field.get("text") or new_field.get("status"))
-        old_gaps = set(before.get("unresolved_gaps") or [])
-        new_gaps = set(result.get("unresolved_gaps") or [])
-        for gap in sorted(new_gaps - old_gaps):
-            add("gap", "added", None, gap)
-        for gap in sorted(old_gaps - new_gaps):
-            add("gap", "removed", gap, None)
+        entries = memory.candidates(before, result, version,
+                                    reused=version in reused)
         prior_facts = {fact.get("id"): fact for fact in before.get("facts", [])}
-        for fact_id in ([] if version in reused else result.get("supersedes", []) or []):
-            fact = prior_facts.get(fact_id)
-            if fact:
-                add("fact", "supersedes", fact.get("statement"),
-                    "; ".join(fact.get("statement", "")
-                              for fact in result.get("facts", [])[:2]),
-                    [fact_id])
+        if version not in reused:
+            same = memory.evidence_key(before) == memory.evidence_key(result)
+            regressed = depth_rank(before) > depth_rank(result)
+            for fact_id in result.get("supersedes", []) or []:
+                fact = prior_facts.get(fact_id)
+                if not fact:
+                    continue
+                kind = "drift" if (same or regressed) else "fact"
+                entries.append({
+                    "kind": kind,
+                    "field": "supersedes" if kind == "fact" else "fact.supersedes",
+                    "before": fact.get("statement"),
+                    "after": "; ".join(fact.get("statement", "")
+                                       for fact in result.get("facts", [])[:2]),
+                    "fact_ids": [fact_id], "original": "fact",
+                    "version": version, "regressed": regressed,
+                    "same_evidence": same})
+        if any(entry.get("regressed") for entry in entries):
+            gateway.event("depth_regression", version=version,
+                          before=reading_level(before), after=reading_level(result))
+        for entry in entries:
+            entry["order"] = order
+            order += 1
+            queued.append(entry)
+    rank = {"genuine": 0, "drift": 1, "wording": 2}
+    queued.sort(key=lambda entry: (
+        rank.get("genuine" if entry["kind"] in memory.GENUINE_KINDS else entry["kind"], 3),
+        entry.get("original") or "", entry["order"]))
+    count = 0
+    for entry in queued[:40]:
+        store.add_correction(run, topic_id, survey_key, entry["version"],
+                             entry["kind"], entry["field"],
+                             "" if entry["before"] is None else str(entry["before"])[:300],
+                             "" if entry["after"] is None else str(entry["after"])[:300],
+                             entry.get("fact_ids") or [])
+        gateway.event("correction", version=entry["version"], kind=entry["kind"],
+                      field=entry["field"], signal=entry["kind"])
+        count += 1
     return count
 
 
@@ -918,9 +987,15 @@ async def build_state_impl(store, gateway, run, topic, topic_id, survey_key, cor
                 for entry in matrix.get("questions", [])}
     version_rqs = {}
     for entry in latest.values():
-        version_rqs[entry["version"]] = [
-            match.get("id") for match in entry["result"].get("relevance", [])
-            if match.get("verdict") == "supported"]
+        relatedness = entry["result"].get("relatedness") or {}
+        relevant = {match.get("id") for match in entry["result"].get("relevance", [])
+                    if match.get("verdict") == "supported"}
+        if relatedness:
+            version_rqs[entry["version"]] = [
+                rq_id for rq_id, relation in relatedness.items()
+                if relation == "core" or (relation == "legacy" and rq_id in relevant)]
+        else:
+            version_rqs[entry["version"]] = sorted(relevant)
     all_keys = sorted({paper_key(entry["version"]) for entry in latest.values()})
     base = {}
     for index, question in enumerate(topic.questions, 1):
@@ -931,16 +1006,34 @@ async def build_state_impl(store, gateway, run, topic, topic_id, survey_key, cor
         answered_rules, relevance_answered = set(), False
         for entry in latest.values():
             result = entry["result"]
+            relatedness = result.get("relatedness") or {}
             match = next((item for item in result.get("relevance", [])
                           if item.get("id") == rq_id), None)
-            if match and match.get("verdict") == "supported":
+            if relatedness:
+                relation = relatedness.get(rq_id)
+                if (relation == "core" or (relation == "legacy" and match
+                                           and match.get("verdict") == "supported")):
+                    papers += 1
+                    decision = result.get("decision")
+                    if decision in decisions:
+                        decisions[decision] += 1
+                    if (result.get("reading") or {}).get("level") == "fulltext":
+                        fulltext += 1
+                if relation == "legacy":
+                    if match and match.get("verdict") in {"supported", "contradicted"}:
+                        relevance_answered = True
+                elif relation != "insufficient":
+                    relevance_answered = True
+            elif match and match.get("verdict") == "supported":
                 papers += 1
                 decision = result.get("decision")
                 if decision in decisions:
                     decisions[decision] += 1
                 if (result.get("reading") or {}).get("level") == "fulltext":
                     fulltext += 1
-            if match and match.get("verdict") in {"supported", "contradicted"}:
+                if match.get("verdict") in {"supported", "contradicted"}:
+                    relevance_answered = True
+            elif match and match.get("verdict") in {"supported", "contradicted"}:
                 relevance_answered = True
             for fact in result.get("facts", []):
                 if fact.get("decision_basis") and rq_id in fact.get("rq_ids", []):
@@ -970,20 +1063,26 @@ async def build_state_impl(store, gateway, run, topic, topic_id, survey_key, cor
                                 "text": f"新增核查 {entry['version']}"
                                         f"（{result.get('decision') or '—'}）"})
         for correction in corrections:
-            rqs = ([correction["field"]] if correction["kind"] == "relevance"
+            kind = correction["kind"]
+            if kind not in memory.GENUINE_KINDS:
+                continue
+            rqs = ([correction["field"]] if kind == "relevance"
                    else version_rqs.get(correction["version"], []))
-            if correction["kind"] == "rule":
+            if kind == "rule":
                 rqs = [q.rq_id for pos, q in enumerate(topic.questions, 1)
                        if correction["field"].startswith(f"R{pos}.")] or rqs
             if rq_id in rqs:
                 changes.append({
-                    "kind": "corrected" if correction["kind"] == "fact" else "refuted",
-                    "text": (f"{correction['version']} · {correction['kind']}/"
+                    "kind": ("corrected" if kind in {"fact", "priority"}
+                             else "refuted"),
+                    "text": (f"{correction['version']} · {kind}/"
                              f"{correction['field']}：{correction['before']} → "
                              f"{correction['after']}")[:300]})
         base[rq_id] = {
             "rq_id": rq_id,
-            "status": statuses.get(rq_id) or ("single" if papers == 1 else "no_papers"),
+            "status": (statuses.get(rq_id)
+                       if statuses.get(rq_id) not in {None, "no_papers"} or not papers
+                       else ("abstract_only" if fulltext == 0 else "single")),
             "confidence": "high" if facts >= 5 else "medium" if facts else "low",
             "coverage": {"papers": papers, "facts": facts, **decisions,
                          "fulltext": fulltext, "verified": len(latest),
@@ -997,6 +1096,7 @@ async def build_state_impl(store, gateway, run, topic, topic_id, survey_key, cor
             "summary": None, "run": run, "model": None,
         }
     model_name = gateway.model.name if gateway.model else None
+    run_facts = _run_supported_facts(store, run)
     draft = None
     if not (gateway.requests + 1 <= topic.max_requests and gateway.remaining() >= 5
             and gateway.can_reserve(1)):
@@ -1025,6 +1125,9 @@ async def build_state_impl(store, gateway, run, topic, topic_id, survey_key, cor
                                  .get("limitation") or {}).get("text") or "")[:200],
                  "unresolved_gaps": (entry["result"].get("unresolved_gaps") or [])[:4]}
                 for entry in latest.values() if entry["run"] == run][:8],
+            "supported_facts": {
+                rq_id: list(facts.values())[:8]
+                for rq_id, facts in run_facts.items()},
             "corrections": [{"version": row["version"], "kind": row["kind"],
                              "field": row["field"], "before": row["before"],
                              "after": row["after"]} for row in corrections[:12]],
@@ -1047,26 +1150,59 @@ async def build_state_impl(store, gateway, run, topic, topic_id, survey_key, cor
         for item in draft.rqs:
             if item.rq_id not in base:
                 continue
-            known = set(base[item.rq_id]["open_questions"]) | {
-                row["question"] for row in store.open_questions(
-                    topic_id, survey_key, rq_id=item.rq_id, limit=10)}
-            resolved = [text for text in item.resolved_questions if text in known]
-            rejected = [text for text in item.resolved_questions if text not in known]
-            if rejected:
-                gateway.event("state_rejected", rq_id=item.rq_id, count=len(rejected))
-            for text in resolved:
-                store.resolve_question(topic_id, survey_key, item.rq_id, text, run)
-            state = base[item.rq_id]
+            rq_id = item.rq_id
+            prior_open_list = list((prior_state.get(rq_id) or {}).get("open_questions") or [])
+            prior_open = {" ".join(str(text).split()): text for text in prior_open_list}
+            coverage = base[rq_id]["coverage"]
+            reported = set(item.resolved_fact_ids or [])
+            valid = {fid for fid in reported if fid in run_facts.get(rq_id, {})}
+            reasons, resolved = {}, []
+            for raw in item.resolved_questions:
+                text = " ".join(str(raw).split())
+                original = prior_open.get(text)
+                if original is None:
+                    reasons["not_in_prior_state"] = reasons.get("not_in_prior_state", 0) + 1
+                elif not reported:
+                    reasons["no_resolution_evidence"] = reasons.get(
+                        "no_resolution_evidence", 0) + 1
+                elif reported - valid:
+                    reasons["invalid_fact"] = reasons.get("invalid_fact", 0) + 1
+                elif coverage.get("papers", 0) == 0 or coverage.get("facts", 0) == 0:
+                    reasons["zero_coverage"] = reasons.get("zero_coverage", 0) + 1
+                else:
+                    evidence = dump({
+                        "run": run, "fact_ids": sorted(valid),
+                        "level": "fulltext" if coverage.get("fulltext") else "abstract"})
+                    if store.resolve_question(topic_id, survey_key, rq_id,
+                                              original, run, evidence=evidence):
+                        resolved.append(original)
+                    else:
+                        reasons["not_open"] = reasons.get("not_open", 0) + 1
+            if reasons:
+                gateway.event("state_rejected", rq_id=rq_id,
+                              count=sum(reasons.values()), reasons=reasons)
+            if resolved:
+                gateway.event("state_resolved", rq_id=rq_id,
+                              count=len(resolved), fact_ids=sorted(valid))
+            state = base[rq_id]
             state["summary"] = item.summary
             state["confidence"] = item.confidence
-            state["open_questions"] = [text for text in state["open_questions"]
-                                       if text not in resolved][:6]
+            carry = [text for text in prior_open_list if text not in resolved]
+            current = [text for text in state["open_questions"] if text not in resolved]
+            merged = list(dict.fromkeys(carry + current))
+            if len(merged) > 6:
+                gateway.event("open_questions_truncated", rq_id=rq_id,
+                              dropped=len(merged) - 6)
+            state["open_questions"] = merged[:6]
             state["changes"] = ([{"kind": "converged", "text": f"已解决：{text}"[:300]}
                                  for text in resolved]
                                 + state["changes"]
                                 + [{"kind": change.kind, "text": change.text}
                                    for change in item.changes])[:5]
             state["resolved_questions"] = resolved
+            state["resolved_fact_ids"] = sorted(valid) if resolved else []
+            state["resolved_evidence"] = {
+                text: {"fact_ids": sorted(valid), "run": run} for text in resolved}
             state["model"] = model_name
     for rq_id, state in base.items():
         store.save_state(run, topic_id, survey_key, rq_id, state, state.get("model"))
@@ -1238,6 +1374,12 @@ def brief(store, run):
     counts = {key: sum(row["result"].get("decision") == key for row in findings)
               for key in ("include", "review", "skip")}
     high = sum(row["result"].get("priority") == "high" for row in findings)
+    fulltext_versions = set()
+    if topic:
+        fulltext_versions = {
+            entry["version"] for entry in store.reading_history(
+                state["topic"], topic, question_key(current_questions(topic)),
+                limit=8, scope_key=contract.scope_key(topic))}
     status_label = {"completed": "完成", "partial": "部分完成", "error": "失败",
                     "cancelled": "已停止", "interrupted": "中断", "running": "运行中"}
     decision_label = {"include": "推荐阅读", "review": "待复核", "skip": "未推荐"}
@@ -1251,6 +1393,7 @@ def brief(store, run):
     mode = topic.mode if topic else "unknown"
     requests = store.rows("SELECT cost,status FROM requests WHERE run=?", (run,))
     cost = sum((Decimal(row["cost"]) for row in requests), Decimal(0))
+    accounting = store.accounting(run)
     durations = store.rows("SELECT started,ended FROM runs WHERE id=?", (run,))[0]
     snapshot_event = store.rows("SELECT data FROM events WHERE run=? AND stage='snapshot' "
                                 "ORDER BY id DESC LIMIT 1", (run,))
@@ -1422,6 +1565,7 @@ def brief(store, run):
     def render_matrix_rq(entry):
         status = {"compared": "已比较", "insufficient": "证据不足",
                   "unavailable": "综合不可用", "single": "仅 1 篇全文",
+                  "abstract_only": "仅摘要条目",
                   "no_papers": "无全文条目"}.get(entry.get("status"), entry.get("status"))
         lines.extend(["### 横向比较", "", f"- 状态 · {status}"])
         if entry.get("rows"):
@@ -1517,16 +1661,30 @@ def brief(store, run):
         lines.append("")
 
     def render_corrections(correction_rows):
-        lines.extend(["## 本轮修正", ""])
         titles = {row["result"]["paper"]["version"]: row["result"]["paper"]["title"]
                   for row in rows if row["status"] == "verified"}
-        for row in correction_rows[:20]:
-            title = titles.get(row["version"], row["version"])
-            lines.append(f"- {markdown(truncate(title, 60))} · "
-                         f"{markdown(row['kind'])}/{markdown(row['field'])} · "
-                         f"{markdown(truncate(row['before'] or '—', 120))} → "
-                         f"{markdown(truncate(row['after'] or '—', 120))}")
-        lines.append("")
+        groups = (
+            ("### 认识变化（genuine）",
+             [row for row in correction_rows if row["kind"] in memory.GENUINE_KINDS]),
+            ("### 措辞更新（wording）",
+             [row for row in correction_rows if row["kind"] == "wording"]),
+            ("### 重分析漂移（drift）",
+             [row for row in correction_rows if row["kind"] == "drift"]),
+        )
+        if not any(items for _, items in groups):
+            return
+        lines.extend(["## 本轮修正", ""])
+        for heading, items in groups:
+            if not items:
+                continue
+            lines.append(heading)
+            for row in items[:10]:
+                title = titles.get(row["version"], row["version"])
+                lines.append(f"- {markdown(truncate(title, 60))} · "
+                             f"{markdown(row['kind'])}/{markdown(row['field'])} · "
+                             f"{markdown(truncate(row['before'] or '—', 120))} → "
+                             f"{markdown(truncate(row['after'] or '—', 120))}")
+            lines.append("")
 
     def render_plans(plan_rows):
         lines.extend(["## 调查路径", ""])
@@ -1586,13 +1744,31 @@ def brief(store, run):
         version = paper["version"]
         quoted = quote(version, safe="/")
         title = markdown(paper["title"])
-        rq_ids = [match["id"] for match in result.get("relevance", [])
-                  if match["verdict"] == "supported"]
+        relatedness = result.get("relatedness") or {}
+        relevance_supported = {match.get("id") for match in result.get("relevance", [])
+                               if match.get("verdict") == "supported"}
+        if relatedness:
+            rq_ids = [rq_id for rq_id, relation in relatedness.items()
+                      if relation == "core"
+                      or (relation == "legacy" and rq_id in relevance_supported)]
+        else:
+            rq_ids = [match["id"] for match in result.get("relevance", [])
+                      if match["verdict"] == "supported"]
+        recommendation = result.get("recommendation") or {}
+        depth = recommendation.get("depth") or (result.get("reading") or {}).get("level")
+        shown_relations = {rq: rel for rq, rel in relatedness.items() if rel != "legacy"}
+        relation_text = (" · 关联 " + ", ".join(
+            f"{rq}:{rel}" for rq, rel in shown_relations.items())) if shown_relations else ""
+        depth_text = ""
+        if depth:
+            depth_text = f" · 推荐深度 {depth}"
+            if recommendation.get("abstract_only"):
+                depth_text += "（仅摘要，未读全文）"
         lines.extend([f"### [{title}](https://arxiv.org/abs/{quoted})", "",
                       f"{version} · {decision_label.get(result.get('decision'), '—')} · "
                       f"优先级 {result.get('priority') or '—'} · "
                       f"证据 {result.get('evidence_status') or '—'} · "
-                      f"RQ {', '.join(rq_ids) or '—'}", ""])
+                      f"RQ {', '.join(rq_ids) or '—'}{relation_text}{depth_text}", ""])
         for source in result.get("discovery_sources", []):
             lines.append(f"- 发现来源 · {markdown(source['origin'])} · "
                          f"{markdown(', '.join(source['rq_ids']) or '—')} · "
@@ -1603,7 +1779,28 @@ def brief(store, run):
                 for field in card_fields(reading).values()):
             render_reading(reading, version)
             lines.append("")
+        if ((reading or {}).get("level") == "abstract"
+                and version in fulltext_versions):
+            lines.append("- 本 run 为摘要级；同版本历史全文卡可用")
         lines.extend([f"阅读理由 · {markdown(result.get('reason', ''))}", ""])
+        if recommendation:
+            lines.append(f"- 推荐详情 · {recommendation.get('action') or '—'} · "
+                         f"{recommendation.get('depth') or '—'}"
+                         f"{'（仅摘要）' if recommendation.get('abstract_only') else ''}")
+        for rq_id, relation in relatedness.items():
+            if relation not in {"core", "legacy"}:
+                lines.append(f"- 关联判断 · {rq_id} · {relation}")
+        for counter in result.get("counter_checks", []):
+            if counter.get("verdict") in {"counterevidence", "insufficient"}:
+                lines.append(f"- 反证核查 · {counter.get('rq_id')} · "
+                             f"{counter.get('verdict')} · "
+                             f"{markdown(counter.get('reason') or '')}")
+        for downgrade in result.get("scope_downgrades", []):
+            lines.append(f"- 契约降级 · {downgrade.get('rule')} · "
+                         f"{downgrade.get('before')}→{downgrade.get('after')} · "
+                         f"{markdown(downgrade.get('reason') or '')}")
+        if recommendation or relatedness:
+            lines.append("")
         configured = questions or [{"rq_id": key, **value}
                                    for key, value in result.get("questions", {}).items()]
         ordinals = {question["rq_id"]: index
@@ -1798,7 +1995,9 @@ def brief(store, run):
                          + (f" · {markdown(note)}" if note else ""))
     lines.extend(["", "### 预算、耗时与停止", "",
                   f"- 模型请求 {len(requests)} 次，失败 "
-                  f"{sum(row['status'] != 'ok' for row in requests)} 次，记账 ${cost}。",
+                  f"{sum(row['status'] != 'ok' for row in requests)} 次，记账 ${cost}"
+                  f"（已确认 ${accounting['actual']}、估算 ${accounting['estimated']}；"
+                  f"预留 ${accounting['reserved']}，预留未用 ${accounting['unused']}）。",
                   f"- 运行 {durations['started']} 至 {durations['ended'] or '—'}，状态 "
                   f"{status_label.get(state['status'], state['status'])}。"])
     for stage in ("cancel_requested", "stopped", "run_limited", "run_error",

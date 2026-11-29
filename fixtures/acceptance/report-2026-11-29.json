@@ -1,0 +1,1029 @@
+{
+  "schema": "paperwatch-acceptance-report/1",
+  "generated": "2026-11-28T17:50:38.704699+00:00",
+  "status": "confirmed",
+  "coverage": {
+    "cases": 22,
+    "missing": [],
+    "labeled": 22,
+    "confirmed": 22,
+    "known_false_positives": 5
+  },
+  "include_precision": {
+    "strict": {
+      "numerator": 7,
+      "denominator": 13,
+      "value": 0.5384615384615384
+    },
+    "relatedness": {
+      "numerator": 7,
+      "denominator": 13,
+      "value": 0.5384615384615384
+    },
+    "recall": {
+      "numerator": 7,
+      "denominator": 7,
+      "value": 1.0
+    },
+    "false_positives": [
+      {
+        "case_id": "s1-reskv",
+        "relatedness": "adjacent",
+        "gates": {
+          "R1.1": "satisfied",
+          "R1.2": "violated",
+          "X1": "violated",
+          "X2": "violated",
+          "X3": "violated"
+        }
+      },
+      {
+        "case_id": "s1-loomkv",
+        "relatedness": "adjacent",
+        "gates": {
+          "R1.1": "satisfied",
+          "R1.2": "violated",
+          "X1": "violated",
+          "X2": "violated",
+          "X3": "violated"
+        }
+      },
+      {
+        "case_id": "s2-intentminer-fulltext",
+        "relatedness": "adjacent",
+        "gates": {}
+      },
+      {
+        "case_id": "s2-intentminer-abstract",
+        "relatedness": "adjacent",
+        "gates": {}
+      },
+      {
+        "case_id": "s2-ludius",
+        "relatedness": "adjacent",
+        "gates": {}
+      },
+      {
+        "case_id": "s3-fixed-or-deleted",
+        "relatedness": "adjacent",
+        "gates": {
+          "R1.1": "satisfied",
+          "R1.2": "violated",
+          "X1": "violated"
+        }
+      }
+    ],
+    "unlabeled_includes": [],
+    "missed": [],
+    "unscored": [
+      "s2-eats",
+      "s2-looking-not-picking"
+    ]
+  },
+  "gates": {
+    "denominator": 13,
+    "false_positives": 3,
+    "unsupported": 0,
+    "true_positives": 10,
+    "false_positive_rate": {
+      "numerator": 3,
+      "denominator": 13,
+      "value": 0.23076923076923078
+    },
+    "false_positive_items": [
+      {
+        "case_id": "s1-reskv",
+        "rule": "R1.2",
+        "system": "satisfied",
+        "human": "violated",
+        "reason": "ResKV is an inference-time KV cache compression method dividing fixed KV budget into main plus residual cache to reduce cache footprint."
+      },
+      {
+        "case_id": "s1-loomkv",
+        "rule": "R1.2",
+        "system": "satisfied",
+        "human": "violated",
+        "reason": "Lossless KV compression for GPU pool and external tiers at inference."
+      },
+      {
+        "case_id": "s3-fixed-or-deleted",
+        "rule": "R1.2",
+        "system": "satisfied",
+        "human": "violated",
+        "reason": "Paper generates localized findings plus repair goal rather than only flagging bugs; it is not comment-only review, but actionable findings are produced."
+      }
+    ],
+    "unlabeled": [],
+    "include_with_gate_fp": [
+      "s1-reskv",
+      "s1-loomkv",
+      "s3-fixed-or-deleted"
+    ]
+  },
+  "recommendation": {
+    "agreement": {
+      "numerator": 11,
+      "denominator": 20,
+      "value": 0.55
+    },
+    "unscored": [
+      "s2-eats",
+      "s2-looking-not-picking"
+    ],
+    "confusion": {
+      "include": {
+        "include": 7,
+        "review": 0,
+        "skip": 0
+      },
+      "review": {
+        "include": 0,
+        "review": 4,
+        "skip": 0
+      },
+      "skip": {
+        "include": 6,
+        "review": 3,
+        "skip": 0
+      }
+    }
+  },
+  "consistency": {
+    "same_input": {
+      "pairs": [
+        {
+          "pair_id": "s1-reskv-same-input",
+          "runs": [
+            "1ac4ff70eeed4d9487d586cab73d3e0a",
+            "134e9caa275f4f3c928f45b5b9a4963d"
+          ]
+        },
+        {
+          "pair_id": "s1-loomkv-rerun",
+          "runs": [
+            "17cabc08f0a445899cdbf535f25e7158",
+            "a4ca5c88afae4f43b82681d330ea6ce5"
+          ]
+        },
+        {
+          "pair_id": "s2-intentminer-rerun",
+          "runs": [
+            "a0f280524fd34888960e6431f424d8ba",
+            "64fa85deada04b88ae1d4b7d19ea0906"
+          ]
+        },
+        {
+          "pair_id": "s3-fixed-rerun",
+          "runs": [
+            "3459994e79a74fcdacae9678710e7a71",
+            "86580aceb42b4c39a9466bc065da4936"
+          ]
+        }
+      ],
+      "skipped": [],
+      "decision": {
+        "numerator": 2,
+        "denominator": 4,
+        "value": 0.5
+      },
+      "priority": {
+        "numerator": 1,
+        "denominator": 2,
+        "value": 0.5
+      },
+      "depth": {
+        "numerator": 4,
+        "denominator": 4,
+        "value": 1.0
+      },
+      "gates": {
+        "numerator": 12,
+        "denominator": 13,
+        "value": 0.9230769230769231
+      },
+      "reading_verified": {
+        "numerator": 4,
+        "denominator": 4,
+        "value": 1.0
+      }
+    },
+    "depth_change": [
+      {
+        "pair_id": "fx-alphamath",
+        "cases": [
+          "fx-alphamath-abstract",
+          "fx-alphamath-fulltext"
+        ],
+        "depth": [
+          "abstract",
+          "fulltext"
+        ],
+        "decisions": [
+          "review",
+          "include"
+        ],
+        "decision_changed": true,
+        "gate_changes": {
+          "R1.1": [
+            "unknown",
+            "satisfied"
+          ]
+        }
+      },
+      {
+        "pair_id": "s2-intentminer-depth",
+        "cases": [
+          "s2-intentminer-abstract",
+          "s2-intentminer-fulltext"
+        ],
+        "depth": [
+          "abstract",
+          "fulltext"
+        ],
+        "decisions": [
+          "include",
+          "include"
+        ],
+        "decision_changed": false,
+        "gate_changes": {}
+      },
+      {
+        "pair_id": "ho-2408-depth",
+        "cases": [
+          "ho-2408-abstract",
+          "ho-2408-fulltext"
+        ],
+        "depth": [
+          "abstract",
+          "fulltext"
+        ],
+        "decisions": [
+          "review",
+          "include"
+        ],
+        "decision_changed": true,
+        "gate_changes": {
+          "R1.1": [
+            "unknown",
+            "satisfied"
+          ]
+        }
+      },
+      {
+        "pair_id": "ho-math-shepherd-depth",
+        "cases": [
+          "ho-math-shepherd-abstract",
+          "ho-math-shepherd-fulltext"
+        ],
+        "depth": [
+          "abstract",
+          "fulltext"
+        ],
+        "decisions": [
+          "review",
+          "review"
+        ],
+        "decision_changed": false,
+        "gate_changes": {}
+      },
+      {
+        "pair_id": "s3-fixed-depth",
+        "cases": null,
+        "depth": [
+          "abstract",
+          "fulltext"
+        ],
+        "decisions": [
+          "include",
+          "include"
+        ],
+        "decision_changed": false,
+        "gate_changes": {}
+      }
+    ]
+  },
+  "depth_regressions": [
+    {
+      "case_id": "s2-intentminer-fulltext",
+      "version": "2512.14166v3",
+      "topic_id": "a2334632667b49038a7b101da8fc1671",
+      "fulltext_run": "670960fecd0a4893a5f5e07c2778296a",
+      "fulltext_started": "2026-11-28T16:42:27.270415+00:00",
+      "abstract_run": "6be09e7e9e4c42a6a0081bce99878483",
+      "abstract_started": "2026-11-28T16:51:19.601354+00:00",
+      "decision_before": "include",
+      "decision_after": "include",
+      "recovered": true,
+      "current_level": "fulltext"
+    }
+  ],
+  "corrections": {
+    "genuine": 2,
+    "wording": 14,
+    "false": 1,
+    "unlabeled": [],
+    "by_kind": {
+      "card": {
+        "wording": 10
+      },
+      "gap": {
+        "genuine": 1,
+        "wording": 4
+      },
+      "priority": {
+        "genuine": 1
+      },
+      "relevance": {
+        "false": 1
+      }
+    },
+    "excluded_human_actions": 2,
+    "genuine_rate": {
+      "numerator": 2,
+      "denominator": 3,
+      "value": 0.6666666666666666
+    },
+    "wording_rate": {
+      "numerator": 14,
+      "denominator": 17,
+      "value": 0.8235294117647058
+    }
+  },
+  "quiet_runs": {
+    "runs": [
+      {
+        "run": "134e9caa275f4f3c928f45b5b9a4963d",
+        "db": "acceptance",
+        "status": "completed",
+        "started": "2026-11-28T16:44:34.976365+00:00",
+        "requests": 11,
+        "cost": "0.0188337",
+        "errors": 0,
+        "corrections": 7,
+        "fulltext_rereads": 1,
+        "posture": null,
+        "meets_target": false
+      },
+      {
+        "run": "6be09e7e9e4c42a6a0081bce99878483",
+        "db": "acceptance",
+        "status": "partial",
+        "started": "2026-11-28T16:51:19.601354+00:00",
+        "requests": 17,
+        "cost": "0.0347400",
+        "errors": 3,
+        "corrections": 10,
+        "fulltext_rereads": 1,
+        "posture": null,
+        "meets_target": false
+      }
+    ],
+    "requests": 28,
+    "cost": "0.0535737",
+    "corrections": 17,
+    "fulltext_rereads": 2,
+    "meets_target": false
+  },
+  "instrumentation": {
+    "acceptance": {
+      "raw_available": true,
+      "responses": {
+        "malformed/schema": 7,
+        "ok/none": 49
+      },
+      "events": {
+        "parse_pdf/ok": 6,
+        "parse_pdf/started": 12,
+        "schema_rejected/none": 17,
+        "schema_retry/none": 13,
+        "transport_retry/none": 4
+      }
+    },
+    "fixture": {
+      "raw_available": true,
+      "responses": {},
+      "events": {
+        "parse_pdf/started": 2,
+        "schema_rejected/none": 1,
+        "schema_retry/none": 1
+      }
+    },
+    "holdout": {
+      "raw_available": true,
+      "responses": {},
+      "events": {
+        "parse_pdf/started": 5
+      }
+    }
+  },
+  "per_case": [
+    {
+      "case_id": "s1-reskv",
+      "version": "2607.29591v2",
+      "title": "ResKV: Reconstructing Omitted Attention Contributions for Fixed-Budget KV Cache Compression",
+      "db": "acceptance",
+      "known_false_positive": false,
+      "system": {
+        "decision": "include",
+        "priority": "high",
+        "depth": "fulltext",
+        "rules": {
+          "R1.1": "satisfied",
+          "R1.2": "satisfied",
+          "X1": "not_triggered",
+          "X2": "not_triggered",
+          "X3": "not_triggered"
+        },
+        "reading_verified": true,
+        "item_status": "verified"
+      },
+      "label": {
+        "relatedness": "adjacent",
+        "gates": {
+          "R1.1": "satisfied",
+          "R1.2": "violated",
+          "X1": "violated",
+          "X2": "violated",
+          "X3": "violated"
+        },
+        "recommendation": "skip",
+        "recommendation_depth": "abstract",
+        "basis": "KV cache compression with a residual cache; not token-sparse attention, so R1.2's literal wording fails.",
+        "labeler": "ai-first-pass",
+        "confirmed": true
+      }
+    },
+    {
+      "case_id": "s1-sparda",
+      "version": "2606.04511v2",
+      "title": "SparDA: Sparse Decoupled Attention for Efficient Long-Context LLM Inference",
+      "db": "acceptance",
+      "known_false_positive": false,
+      "system": {
+        "decision": "include",
+        "priority": "high",
+        "depth": "fulltext",
+        "rules": {
+          "R1.1": "satisfied",
+          "R1.2": "satisfied",
+          "X1": "not_triggered",
+          "X2": "not_triggered",
+          "X3": "not_triggered"
+        },
+        "reading_verified": true,
+        "item_status": "verified"
+      },
+      "label": {
+        "relatedness": "core",
+        "gates": {
+          "R1.1": "satisfied",
+          "R1.2": "satisfied",
+          "X1": "violated",
+          "X2": "violated",
+          "X3": "violated"
+        },
+        "recommendation": "include",
+        "recommendation_depth": "fulltext",
+        "basis": "Decoupled sparse attention with per-layer Forecast block selection; measured 128K speedups.",
+        "labeler": "ai-first-pass",
+        "confirmed": true
+      }
+    },
+    {
+      "case_id": "s1-loomkv",
+      "version": "2611.32954v1",
+      "title": "LoomKV: Lossless KV Cache Compression from GPU Memory to SSD for LLM Serving",
+      "db": "acceptance",
+      "known_false_positive": true,
+      "system": {
+        "decision": "include",
+        "priority": "high",
+        "depth": "fulltext",
+        "rules": {
+          "R1.1": "satisfied",
+          "R1.2": "satisfied",
+          "X1": "not_triggered",
+          "X2": "not_triggered",
+          "X3": "not_triggered"
+        },
+        "reading_verified": true,
+        "item_status": "verified"
+      },
+      "label": {
+        "relatedness": "adjacent",
+        "gates": {
+          "R1.1": "satisfied",
+          "R1.2": "violated",
+          "X1": "violated",
+          "X2": "violated",
+          "X3": "violated"
+        },
+        "recommendation": "skip",
+        "recommendation_depth": "abstract",
+        "basis": "Lossless KV offload to DRAM/SSD; no sparse attention or token selection, so R1.2 fails.",
+        "labeler": "ai-first-pass",
+        "confirmed": true
+      }
+    },
+    {
+      "case_id": "s2-intentminer-fulltext",
+      "version": "2512.14166v3",
+      "title": "IntentMiner: Intent Inversion Attack via Tool Call Analysis in the Model Context Protocol",
+      "db": "acceptance",
+      "known_false_positive": true,
+      "system": {
+        "decision": "include",
+        "priority": "high",
+        "depth": "fulltext",
+        "rules": {},
+        "reading_verified": true,
+        "item_status": "verified"
+      },
+      "label": {
+        "relatedness": "adjacent",
+        "gates": {},
+        "recommendation": "skip",
+        "recommendation_depth": "abstract",
+        "basis": "Privacy attack reconstructing user intent from MCP tool metadata; does not model tool selection, execution, or verification.",
+        "labeler": "ai-first-pass",
+        "confirmed": true
+      }
+    },
+    {
+      "case_id": "s2-intentminer-abstract",
+      "version": "2512.14166v3",
+      "title": "IntentMiner: Intent Inversion Attack via Tool Call Analysis in the Model Context Protocol",
+      "db": "acceptance",
+      "known_false_positive": true,
+      "system": {
+        "decision": "include",
+        "priority": "normal",
+        "depth": "abstract",
+        "rules": {},
+        "reading_verified": false,
+        "item_status": "verified"
+      },
+      "label": {
+        "relatedness": "adjacent",
+        "gates": {},
+        "recommendation": "skip",
+        "recommendation_depth": "abstract",
+        "basis": "Same IntentMiner paper at abstract depth; privacy attack, not a tool-selection/execution mechanism.",
+        "labeler": "ai-first-pass",
+        "confirmed": true
+      }
+    },
+    {
+      "case_id": "s2-ludius",
+      "version": "2611.34328v1",
+      "title": "LUDIUS: A Benchmark for Embodied Social Intelligence in Everyday Human-Robot Interactions",
+      "db": "acceptance",
+      "known_false_positive": true,
+      "system": {
+        "decision": "include",
+        "priority": "high",
+        "depth": "abstract",
+        "rules": {},
+        "reading_verified": false,
+        "item_status": "verified"
+      },
+      "label": {
+        "relatedness": "adjacent",
+        "gates": {},
+        "recommendation": "skip",
+        "recommendation_depth": "abstract",
+        "basis": "Embodied social-intelligence benchmark; tool calls are the harness, not the object of study.",
+        "labeler": "ai-first-pass",
+        "confirmed": true
+      }
+    },
+    {
+      "case_id": "s2-unstable-drone",
+      "version": "2611.34121v1",
+      "title": "Unstable Action Boundaries in Lethal Drone Agents",
+      "db": "acceptance",
+      "known_false_positive": false,
+      "system": {
+        "decision": "review",
+        "priority": null,
+        "depth": "abstract",
+        "rules": {},
+        "reading_verified": false,
+        "item_status": "verified"
+      },
+      "label": {
+        "relatedness": "adjacent",
+        "gates": {},
+        "recommendation": "review",
+        "recommendation_depth": "abstract",
+        "basis": "Safety evaluation of lethal tool invocation; no tool-selection or verification mechanism.",
+        "labeler": "ai-first-pass",
+        "confirmed": true
+      }
+    },
+    {
+      "case_id": "s2-smartlens",
+      "version": "2611.34377v1",
+      "title": "SmartLens: Turning AI Agent Changes into Learning, Review, and Risk Signals in the IDE",
+      "db": "acceptance",
+      "known_false_positive": false,
+      "system": {
+        "decision": "review",
+        "priority": null,
+        "depth": "abstract",
+        "rules": {},
+        "reading_verified": false,
+        "item_status": "verified"
+      },
+      "label": {
+        "relatedness": "unrelated",
+        "gates": {},
+        "recommendation": "skip",
+        "recommendation_depth": "abstract",
+        "basis": "IDE change attribution and review-priority plugin; not about tool-call selection.",
+        "labeler": "ai-first-pass",
+        "confirmed": true
+      }
+    },
+    {
+      "case_id": "s2-ml-tool-bench",
+      "version": "2512.00672v3",
+      "title": "ML-Tool-Bench: Tool-Augmented Planning for ML Tasks",
+      "db": "acceptance",
+      "known_false_positive": false,
+      "system": {
+        "decision": "include",
+        "priority": "high",
+        "depth": "fulltext",
+        "rules": {},
+        "reading_verified": true,
+        "item_status": "verified"
+      },
+      "label": {
+        "relatedness": "core",
+        "gates": {},
+        "recommendation": "include",
+        "recommendation_depth": "fulltext",
+        "basis": "Benchmark for tool-augmented ML planning with 61 tools; covers selection and execution feedback.",
+        "labeler": "ai-first-pass",
+        "confirmed": true
+      }
+    },
+    {
+      "case_id": "s2-revela",
+      "version": "2506.16552v4",
+      "title": "Revela: Dense Retriever Learning via Language Modeling",
+      "db": "acceptance",
+      "known_false_positive": false,
+      "system": {
+        "decision": "review",
+        "priority": null,
+        "depth": "abstract",
+        "rules": {},
+        "reading_verified": false,
+        "item_status": "verified"
+      },
+      "label": {
+        "relatedness": "unrelated",
+        "gates": {},
+        "recommendation": "skip",
+        "recommendation_depth": "abstract",
+        "basis": "Dense retriever training; unrelated to tool calling.",
+        "labeler": "ai-first-pass",
+        "confirmed": true
+      }
+    },
+    {
+      "case_id": "s2-eats",
+      "version": "2611.33897v1",
+      "title": "EATS: Scaling Tool-Use Experience for Medical Reasoning Agents",
+      "db": "acceptance",
+      "known_false_positive": false,
+      "system": {
+        "decision": null,
+        "priority": null,
+        "depth": null,
+        "rules": {},
+        "reading_verified": null,
+        "item_status": "error"
+      },
+      "label": {
+        "relatedness": "core",
+        "gates": {},
+        "recommendation": "include",
+        "recommendation_depth": "fulltext",
+        "basis": "Experience-augmented tool selection for medical reasoning agents; core topic (system run failed schema).",
+        "labeler": "ai-first-pass",
+        "confirmed": true
+      }
+    },
+    {
+      "case_id": "s2-looking-not-picking",
+      "version": "2606.16364v3",
+      "title": "Looking Is Not Picking: An Attention-Segment Account of Tool-Selection Failures in LLM Agents",
+      "db": "acceptance",
+      "known_false_positive": false,
+      "system": {
+        "decision": null,
+        "priority": null,
+        "depth": null,
+        "rules": {},
+        "reading_verified": null,
+        "item_status": "error"
+      },
+      "label": {
+        "relatedness": "core",
+        "gates": {},
+        "recommendation": "include",
+        "recommendation_depth": "fulltext",
+        "basis": "Attention-segment analysis of tool-selection failures on BFCL; core topic (system run failed schema).",
+        "labeler": "ai-first-pass",
+        "confirmed": true
+      }
+    },
+    {
+      "case_id": "s3-fixed-or-deleted",
+      "version": "2611.29162v2",
+      "title": "Fixed or Deleted? External Feedback Lets Cheaper AI Coding Agents Repair Rule Violations",
+      "db": "acceptance",
+      "known_false_positive": true,
+      "system": {
+        "decision": "include",
+        "priority": "high",
+        "depth": "abstract",
+        "rules": {
+          "R1.1": "satisfied",
+          "R1.2": "satisfied",
+          "X1": "not_triggered"
+        },
+        "reading_verified": false,
+        "item_status": "verified"
+      },
+      "label": {
+        "relatedness": "adjacent",
+        "gates": {
+          "R1.1": "satisfied",
+          "R1.2": "violated",
+          "X1": "violated"
+        },
+        "recommendation": "skip",
+        "recommendation_depth": "abstract",
+        "basis": "External checker findings guide repair of rule violations on real PRs; repair, not review-comment generation, so R1.2 fails.",
+        "labeler": "ai-first-pass",
+        "confirmed": true
+      }
+    },
+    {
+      "case_id": "fx-alphamath-abstract",
+      "version": "2405.03553v1",
+      "title": "AlphaMath Almost Zero: process Supervision without process",
+      "db": "fixture",
+      "known_false_positive": false,
+      "system": {
+        "decision": "review",
+        "priority": null,
+        "depth": "abstract",
+        "rules": {
+          "R1.1": "unknown"
+        },
+        "reading_verified": false,
+        "item_status": "verified"
+      },
+      "label": {
+        "relatedness": "core",
+        "gates": {
+          "R1.1": "unknown"
+        },
+        "recommendation": "review",
+        "recommendation_depth": "fulltext",
+        "basis": "Abstract describes MCTS process supervision but not inference-time beam selection; R1.1 unknown.",
+        "labeler": "ai-first-pass",
+        "confirmed": true
+      }
+    },
+    {
+      "case_id": "fx-alphamath-fulltext",
+      "version": "2405.03553v1",
+      "title": "AlphaMath Almost Zero: process Supervision without process",
+      "db": "fixture",
+      "known_false_positive": false,
+      "system": {
+        "decision": "include",
+        "priority": "high",
+        "depth": "fulltext",
+        "rules": {
+          "R1.1": "satisfied"
+        },
+        "reading_verified": true,
+        "item_status": "verified"
+      },
+      "label": {
+        "relatedness": "core",
+        "gates": {
+          "R1.1": "satisfied"
+        },
+        "recommendation": "include",
+        "recommendation_depth": "fulltext",
+        "basis": "Step-level beam search retains top-B1 by the value model; R1.1 satisfied.",
+        "labeler": "ai-first-pass",
+        "confirmed": true
+      }
+    },
+    {
+      "case_id": "fx-masprm",
+      "version": "2510.24803v1",
+      "title": "MASPRM: Multi-Agent System Process Reward Model",
+      "db": "fixture",
+      "known_false_positive": false,
+      "system": {
+        "decision": "include",
+        "priority": "high",
+        "depth": "fulltext",
+        "rules": {
+          "R1.1": "satisfied"
+        },
+        "reading_verified": true,
+        "item_status": "verified"
+      },
+      "label": {
+        "relatedness": "core",
+        "gates": {
+          "R1.1": "satisfied"
+        },
+        "recommendation": "include",
+        "recommendation_depth": "fulltext",
+        "basis": "SBS ranks pooled successors by learned value; R1.1 satisfied.",
+        "labeler": "ai-first-pass",
+        "confirmed": true
+      }
+    },
+    {
+      "case_id": "ho-math-shepherd-abstract",
+      "version": "2312.08935v1",
+      "title": "Math-Shepherd: A Label-Free Step-by-Step Verifier for LLMs in Mathematical Reasoning",
+      "db": "holdout",
+      "known_false_positive": false,
+      "system": {
+        "decision": "review",
+        "priority": null,
+        "depth": "abstract",
+        "rules": {
+          "R1.1": "unknown"
+        },
+        "reading_verified": false,
+        "item_status": "verified"
+      },
+      "label": {
+        "relatedness": "core",
+        "gates": {
+          "R1.1": "unknown"
+        },
+        "recommendation": "review",
+        "recommendation_depth": "fulltext",
+        "basis": "Abstract describes per-step rewards but not inference-time selection; R1.1 unknown.",
+        "labeler": "ai-first-pass",
+        "confirmed": true
+      }
+    },
+    {
+      "case_id": "ho-math-shepherd-fulltext",
+      "version": "2312.08935v1",
+      "title": "Math-Shepherd: A Label-Free Step-by-Step Verifier for LLMs in Mathematical Reasoning",
+      "db": "holdout",
+      "known_false_positive": false,
+      "system": {
+        "decision": "review",
+        "priority": null,
+        "depth": "fulltext",
+        "rules": {
+          "R1.1": "unknown"
+        },
+        "reading_verified": true,
+        "item_status": "verified"
+      },
+      "label": {
+        "relatedness": "core",
+        "gates": {
+          "R1.1": "violated"
+        },
+        "recommendation": "skip",
+        "recommendation_depth": "abstract",
+        "basis": "Scores select among complete solutions; no intermediate-step pruning, so R1.1 violated.",
+        "labeler": "ai-first-pass",
+        "confirmed": true
+      }
+    },
+    {
+      "case_id": "ho-2408-abstract",
+      "version": "2408.03314v1",
+      "title": "Scaling LLM Test-Time Compute Optimally can be More Effective than Scaling Model Parameters",
+      "db": "holdout",
+      "known_false_positive": false,
+      "system": {
+        "decision": "review",
+        "priority": null,
+        "depth": "abstract",
+        "rules": {
+          "R1.1": "unknown"
+        },
+        "reading_verified": false,
+        "item_status": "verified"
+      },
+      "label": {
+        "relatedness": "core",
+        "gates": {
+          "R1.1": "unknown"
+        },
+        "recommendation": "review",
+        "recommendation_depth": "fulltext",
+        "basis": "Abstract mentions a process verifier in search but not step-level pruning; R1.1 unknown.",
+        "labeler": "ai-first-pass",
+        "confirmed": true
+      }
+    },
+    {
+      "case_id": "ho-2408-fulltext",
+      "version": "2408.03314v1",
+      "title": "Scaling LLM Test-Time Compute Optimally can be More Effective than Scaling Model Parameters",
+      "db": "holdout",
+      "known_false_positive": false,
+      "system": {
+        "decision": "include",
+        "priority": "high",
+        "depth": "fulltext",
+        "rules": {
+          "R1.1": "satisfied"
+        },
+        "reading_verified": true,
+        "item_status": "verified"
+      },
+      "label": {
+        "relatedness": "core",
+        "gates": {
+          "R1.1": "satisfied"
+        },
+        "recommendation": "include",
+        "recommendation_depth": "fulltext",
+        "basis": "PRM per-step scores drive beam/lookahead search; R1.1 satisfied.",
+        "labeler": "ai-first-pass",
+        "confirmed": true
+      }
+    },
+    {
+      "case_id": "ho-tot-fulltext",
+      "version": "2305.10601v1",
+      "title": "Tree of Thoughts: Deliberate Problem Solving with Large Language Models",
+      "db": "holdout",
+      "known_false_positive": false,
+      "system": {
+        "decision": "include",
+        "priority": "high",
+        "depth": "fulltext",
+        "rules": {
+          "R1.1": "satisfied"
+        },
+        "reading_verified": true,
+        "item_status": "verified"
+      },
+      "label": {
+        "relatedness": "core",
+        "gates": {
+          "R1.1": "satisfied"
+        },
+        "recommendation": "include",
+        "recommendation_depth": "fulltext",
+        "basis": "Process evaluator scores select/prune thoughts in ToT search; R1.1 satisfied.",
+        "labeler": "ai-first-pass",
+        "confirmed": true
+      }
+    },
+    {
+      "case_id": "ho-2406-fulltext",
+      "version": "2406.03816v1",
+      "title": "ReST-MCTS*: LLM Self-Training via Process Reward Guided Tree Search",
+      "db": "holdout",
+      "known_false_positive": false,
+      "system": {
+        "decision": "include",
+        "priority": "high",
+        "depth": "fulltext",
+        "rules": {
+          "R1.1": "satisfied"
+        },
+        "reading_verified": true,
+        "item_status": "verified"
+      },
+      "label": {
+        "relatedness": "core",
+        "gates": {
+          "R1.1": "satisfied"
+        },
+        "recommendation": "include",
+        "recommendation_depth": "fulltext",
+        "basis": "Process value guides MCTS* node selection and pruning; R1.1 satisfied.",
+        "labeler": "ai-first-pass",
+        "confirmed": true
+      }
+    }
+  ]
+}

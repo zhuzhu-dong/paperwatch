@@ -65,6 +65,44 @@ uv run --locked python -m paperwatch.evaluate --db data/dev-v3.sqlite3 pair fixt
 uv run --locked python -m paperwatch.evaluate --db data/dev-v3.sqlite3 brief <RUN_ID>
 uv run --locked python -m paperwatch.evaluate --db data/dev-v3.sqlite3 score <RUN_ID> LABELS.json
 uv run --locked python -m paperwatch.evaluate --db data/dev-v3.sqlite3 trace <RUN_ID>
+
+# Phase 0 验收基线（详见 fixtures/acceptance/README.md）
+uv run --locked python -m paperwatch.evaluate --db data/phase0/acceptance.sqlite3 rerun <TOPIC> <VERSION> --times 2 --fresh
+uv run --locked python -m paperwatch.evaluate freeze --db-root data/phase0 --selection fixtures/acceptance/selection.json --out fixtures/acceptance/cases.json
+uv run --locked python -m paperwatch.evaluate snapshot --cases fixtures/acceptance/cases.json --db-root data/phase0 --out fixtures/acceptance/snapshots/2026-11-29.json
+uv run --locked python -m paperwatch.evaluate baseline --cases fixtures/acceptance/cases.json --labels fixtures/acceptance/labels.json --snapshot fixtures/acceptance/snapshots/2026-11-29.json --out fixtures/acceptance/report-2026-11-29.json
+uv run --locked python -m paperwatch.evaluate --db data/phase0/acceptance.sqlite3 responses <RUN> --status malformed --raw
+```
+
+Phase 1 证据契约复测：
+
+```powershell
+uv run --locked python -m paperwatch.evaluate --db data/phase1/acceptance.sqlite3 apply-scopes --scopes fixtures/acceptance/phase1/scopes.json
+uv run --locked python -m paperwatch.evaluate --db data/phase1/acceptance.sqlite3 rerun <TOPIC> <VERSION> --times 1 --fresh
+$env:PAPERWATCH_FIXTURE_DIR="data"
+uv run --locked python -m paperwatch.evaluate --db data/phase1/fixture.sqlite3 rerun <TOPIC> <VERSION> --times 1 --fresh --fixture
+uv run --locked python -m paperwatch.evaluate diff --before fixtures/acceptance/report-2026-11-29.json --after fixtures/acceptance/phase1/report.json --out fixtures/acceptance/phase1/diff.json
+```
+
+Phase 2 记忆完整性审计：
+
+```powershell
+uv run --locked python -m paperwatch.evaluate --db data/phase1/acceptance.sqlite3 memory --out data/phase2/memory-audit.json
+uv run --locked python -m paperwatch.evaluate --db data/phase1/acceptance.sqlite3 reclassify-corrections --labels fixtures/acceptance/labels.json --out data/phase2/reclassify.json
+uv run --locked python -m paperwatch.evaluate --db data/phase2/acceptance.sqlite3 live --topic <TOPIC> --times 1
+```
+
+Phase 3 可靠性与费用：
+
+```powershell
+# 离线重放已存原始响应（只读；报告修复率与投影 schema 重试率）
+uv run --locked python -m paperwatch.evaluate --db data/phase1/acceptance.sqlite3 repair --out fixtures/acceptance/phase3/repair-replay.json
+
+# schema / transport / PDF / 记账健康度
+uv run --locked python -m paperwatch.evaluate --db data/phase3/acceptance.sqlite3 reliability --out fixtures/acceptance/phase3/reliability.json
+
+# 14 页 PDF 连续 5 次（真实模型；写 phase3 副本）
+uv run --locked python -m paperwatch.evaluate --db data/phase3/acceptance.sqlite3 document --topic <TOPIC> --pdf data/2512.14166v3.pdf --times 5 --budget 0.03 --out data/phase3/document-runs.json
 ```
 
 ## 4. 本轮新增与修复（2026-11-28）

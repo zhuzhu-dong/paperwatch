@@ -1,0 +1,362 @@
+{
+  "dbs": {
+    "acceptance": "acceptance.sqlite3",
+    "fixture": "fixture.sqlite3",
+    "holdout": "holdout.sqlite3"
+  },
+  "quiet_runs": [],
+  "cases": [
+    {
+      "case_id": "s1-reskv",
+      "db": "acceptance",
+      "topic_id": "386c32f59aa4463aa800806dd062f0d8",
+      "rq_id": "rq1",
+      "version": "2607.29591v2",
+      "runs": [
+        "589e1fead7304adca6ce3a4e1954857d",
+        "45780c33df494e8cbe59a5d48cc76859"
+      ],
+      "primary": "589e1fead7304adca6ce3a4e1954857d",
+      "known_false_positive": false,
+      "note": "S1 fulltext include; second live round reread the same paper."
+    },
+    {
+      "case_id": "s1-sparda",
+      "db": "acceptance",
+      "topic_id": "386c32f59aa4463aa800806dd062f0d8",
+      "rq_id": "rq1",
+      "version": "2606.04511v2",
+      "runs": [
+        "c80679fba15b4eefaf8b070bc297e511"
+      ],
+      "primary": "c80679fba15b4eefaf8b070bc297e511",
+      "known_false_positive": false,
+      "note": "S1 fulltext include."
+    },
+    {
+      "case_id": "s1-loomkv",
+      "db": "acceptance",
+      "topic_id": "386c32f59aa4463aa800806dd062f0d8",
+      "rq_id": "rq1",
+      "version": "2611.32954v1",
+      "runs": [
+        "56073d83d10d474d9a7b07bd9035a101",
+        "d33680aef68c40fba85a121b9b7d7989"
+      ],
+      "primary": "56073d83d10d474d9a7b07bd9035a101",
+      "known_false_positive": true,
+      "note": "S1 include/high but lossless KV offload, not sparse attention. Two fresh retries keep include."
+    },
+    {
+      "case_id": "s2-intentminer-fulltext",
+      "db": "acceptance",
+      "topic_id": "a2334632667b49038a7b101da8fc1671",
+      "rq_id": "rq1",
+      "version": "2512.14166v3",
+      "runs": [
+        "72a075e1deb14d57a779e4b685d17feb",
+        "a6120fd95fe84a16a1c0c2158431b978"
+      ],
+      "primary": "72a075e1deb14d57a779e4b685d17feb",
+      "known_false_positive": true,
+      "note": "S2 include/high; privacy attack on tool calls, not how an agent selects or verifies calls. Fresh retries flip review/include."
+    },
+    {
+      "case_id": "s2-intentminer-abstract",
+      "db": "acceptance",
+      "topic_id": "a2334632667b49038a7b101da8fc1671",
+      "rq_id": "rq1",
+      "version": "2512.14166v3",
+      "runs": [
+        "72a075e1deb14d57a779e4b685d17feb"
+      ],
+      "primary": "72a075e1deb14d57a779e4b685d17feb",
+      "known_false_positive": true,
+      "note": "Second live round downgraded the same paper to abstract include/normal."
+    },
+    {
+      "case_id": "s2-ludius",
+      "db": "acceptance",
+      "topic_id": "a2334632667b49038a7b101da8fc1671",
+      "rq_id": "rq1",
+      "version": "2611.34328v1",
+      "runs": [
+        "caa70a095b1a422a8c31c64b86e41719"
+      ],
+      "primary": "caa70a095b1a422a8c31c64b86e41719",
+      "known_false_positive": true,
+      "note": "S2 include/high; embodied social benchmark, not tool-call selection/execution."
+    },
+    {
+      "case_id": "s2-unstable-drone",
+      "db": "acceptance",
+      "topic_id": "a2334632667b49038a7b101da8fc1671",
+      "rq_id": "rq1",
+      "version": "2611.34121v1",
+      "runs": [
+        "0c617aabbf3e4e26bb686b4e4fd1638e"
+      ],
+      "primary": "0c617aabbf3e4e26bb686b4e4fd1638e",
+      "known_false_positive": false,
+      "note": "S2 review/abstract."
+    },
+    {
+      "case_id": "s2-smartlens",
+      "db": "acceptance",
+      "topic_id": "a2334632667b49038a7b101da8fc1671",
+      "rq_id": "rq1",
+      "version": "2611.34377v1",
+      "runs": [
+        "b756235023b940e89a9761adca410498"
+      ],
+      "primary": "b756235023b940e89a9761adca410498",
+      "known_false_positive": false,
+      "note": "S2 review/abstract."
+    },
+    {
+      "case_id": "s2-ml-tool-bench",
+      "db": "acceptance",
+      "topic_id": "a2334632667b49038a7b101da8fc1671",
+      "rq_id": "rq1",
+      "version": "2512.00672v3",
+      "runs": [
+        "b70718ec77cb4ae492c00ba6b25e9391"
+      ],
+      "primary": "b70718ec77cb4ae492c00ba6b25e9391",
+      "known_false_positive": false,
+      "note": "S2 fulltext include/high."
+    },
+    {
+      "case_id": "s2-revela",
+      "db": "acceptance",
+      "topic_id": "a2334632667b49038a7b101da8fc1671",
+      "rq_id": "rq1",
+      "version": "2506.16552v4",
+      "runs": [
+        "b727a912ab5b4cf1b36be941bcc492e5"
+      ],
+      "primary": "b727a912ab5b4cf1b36be941bcc492e5",
+      "known_false_positive": false,
+      "note": "S2 review/abstract."
+    },
+    {
+      "case_id": "s2-eats",
+      "db": "acceptance",
+      "topic_id": "a2334632667b49038a7b101da8fc1671",
+      "rq_id": "rq1",
+      "version": "2611.33897v1",
+      "runs": [
+        "93866990c7ca4bb1bd2e31a345141ead"
+      ],
+      "primary": "93866990c7ca4bb1bd2e31a345141ead",
+      "known_false_positive": false,
+      "note": "Failure case: schema mismatch, no decision."
+    },
+    {
+      "case_id": "s2-looking-not-picking",
+      "db": "acceptance",
+      "topic_id": "a2334632667b49038a7b101da8fc1671",
+      "rq_id": "rq1",
+      "version": "2606.16364v3",
+      "runs": [
+        "bca71f9e043d4f479956baf12e7e5ab2"
+      ],
+      "primary": "bca71f9e043d4f479956baf12e7e5ab2",
+      "known_false_positive": false,
+      "note": "Fresh retry failure: two schema rejects, raw responses captured."
+    },
+    {
+      "case_id": "s3-fixed-or-deleted",
+      "db": "acceptance",
+      "topic_id": "757acdd811924c468429d2bce7a53989",
+      "rq_id": "rq1",
+      "version": "2611.29162v2",
+      "runs": [
+        "94591b5d38ca42258295fe6ea5f314af",
+        "ce700f4fd52c4af88ef7556e78d53ccd"
+      ],
+      "primary": "94591b5d38ca42258295fe6ea5f314af",
+      "known_false_positive": true,
+      "note": "S3 include/high but repairs rule violations; does not generate review comments. Fresh retries include then review."
+    },
+    {
+      "case_id": "fx-alphamath-abstract",
+      "db": "fixture",
+      "topic_id": "0230e521721f40899215ae83c4cb6310",
+      "rq_id": "rq1",
+      "version": "2405.03553v1",
+      "runs": [
+        "9335e0d6533047a5b5b6a8a18b4daaf3"
+      ],
+      "primary": "9335e0d6533047a5b5b6a8a18b4daaf3",
+      "known_false_positive": false,
+      "note": "Paired abstract run: review."
+    },
+    {
+      "case_id": "fx-alphamath-fulltext",
+      "db": "fixture",
+      "topic_id": "9c7220e3736048f98b39b4cfffbccdc1",
+      "rq_id": "rq1",
+      "version": "2405.03553v1",
+      "runs": [
+        "3f0030f365174a6cad9babdb13db0f85"
+      ],
+      "primary": "3f0030f365174a6cad9babdb13db0f85",
+      "known_false_positive": false,
+      "note": "Paired fulltext run: include."
+    },
+    {
+      "case_id": "fx-masprm",
+      "db": "fixture",
+      "topic_id": "9c7220e3736048f98b39b4cfffbccdc1",
+      "rq_id": "rq1",
+      "version": "2510.24803v1",
+      "runs": [
+        "59bd46679f3d4ac78732ab4139467b9b"
+      ],
+      "primary": "59bd46679f3d4ac78732ab4139467b9b",
+      "known_false_positive": false,
+      "note": "Seed paper in the fixture pair."
+    },
+    {
+      "case_id": "ho-math-shepherd-abstract",
+      "db": "holdout",
+      "topic_id": "6fad76a041ad4a4bb76bfc135ca380fd",
+      "rq_id": "rq1",
+      "version": "2312.08935v1",
+      "runs": [
+        "65668b3e8c2d4d28a152d42f3b903d60"
+      ],
+      "primary": "65668b3e8c2d4d28a152d42f3b903d60",
+      "known_false_positive": false,
+      "note": "Holdout abstract run: review."
+    },
+    {
+      "case_id": "ho-math-shepherd-fulltext",
+      "db": "holdout",
+      "topic_id": "613a9513c63746d491e13f9459094134",
+      "rq_id": "rq1",
+      "version": "2312.08935v1",
+      "runs": [
+        "cbe1c07924714d4dad06c80342671988"
+      ],
+      "primary": "cbe1c07924714d4dad06c80342671988",
+      "known_false_positive": false,
+      "note": "Holdout fulltext run: review."
+    },
+    {
+      "case_id": "ho-2408-abstract",
+      "db": "holdout",
+      "topic_id": "6fad76a041ad4a4bb76bfc135ca380fd",
+      "rq_id": "rq1",
+      "version": "2408.03314v1",
+      "runs": [
+        "65668b3e8c2d4d28a152d42f3b903d60"
+      ],
+      "primary": "65668b3e8c2d4d28a152d42f3b903d60",
+      "known_false_positive": false,
+      "note": "Holdout abstract run: review."
+    },
+    {
+      "case_id": "ho-2408-fulltext",
+      "db": "holdout",
+      "topic_id": "613a9513c63746d491e13f9459094134",
+      "rq_id": "rq1",
+      "version": "2408.03314v1",
+      "runs": [
+        "cbe1c07924714d4dad06c80342671988"
+      ],
+      "primary": "cbe1c07924714d4dad06c80342671988",
+      "known_false_positive": false,
+      "note": "Holdout fulltext run: include (decision flip vs abstract)."
+    },
+    {
+      "case_id": "ho-tot-fulltext",
+      "db": "holdout",
+      "topic_id": "613a9513c63746d491e13f9459094134",
+      "rq_id": "rq1",
+      "version": "2305.10601v1",
+      "runs": [
+        "72199fa6070542ea88707d25c705cfb6"
+      ],
+      "primary": "72199fa6070542ea88707d25c705cfb6",
+      "known_false_positive": false,
+      "note": "Holdout fulltext run: include."
+    },
+    {
+      "case_id": "ho-2406-fulltext",
+      "db": "holdout",
+      "topic_id": "613a9513c63746d491e13f9459094134",
+      "rq_id": "rq1",
+      "version": "2406.03816v1",
+      "runs": [
+        "cbe1c07924714d4dad06c80342671988"
+      ],
+      "primary": "cbe1c07924714d4dad06c80342671988",
+      "known_false_positive": false,
+      "note": "Holdout fulltext run: include."
+    }
+  ],
+  "pairs": [
+    {
+      "pair_id": "s1-reskv-same-input",
+      "kind": "same-input",
+      "case_id": "s1-reskv",
+      "runs": [
+        "589e1fead7304adca6ce3a4e1954857d",
+        "45780c33df494e8cbe59a5d48cc76859"
+      ]
+    },
+    {
+      "pair_id": "s1-loomkv-rerun",
+      "kind": "same-input",
+      "case_id": "s1-loomkv",
+      "runs": [
+        "56073d83d10d474d9a7b07bd9035a101",
+        "d33680aef68c40fba85a121b9b7d7989"
+      ]
+    },
+    {
+      "pair_id": "s2-intentminer-rerun",
+      "kind": "same-input",
+      "case_id": "s2-intentminer-fulltext",
+      "runs": [
+        "72a075e1deb14d57a779e4b685d17feb",
+        "a6120fd95fe84a16a1c0c2158431b978"
+      ]
+    },
+    {
+      "pair_id": "s3-fixed-rerun",
+      "kind": "same-input",
+      "case_id": "s3-fixed-or-deleted",
+      "runs": [
+        "94591b5d38ca42258295fe6ea5f314af",
+        "ce700f4fd52c4af88ef7556e78d53ccd"
+      ]
+    },
+    {
+      "pair_id": "fx-alphamath",
+      "kind": "depth-change",
+      "cases": [
+        "fx-alphamath-abstract",
+        "fx-alphamath-fulltext"
+      ]
+    },
+    {
+      "pair_id": "ho-2408-depth",
+      "kind": "depth-change",
+      "cases": [
+        "ho-2408-abstract",
+        "ho-2408-fulltext"
+      ]
+    },
+    {
+      "pair_id": "ho-math-shepherd-depth",
+      "kind": "depth-change",
+      "cases": [
+        "ho-math-shepherd-abstract",
+        "ho-math-shepherd-fulltext"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,94 @@
+{
+  "schema": "paperwatch-repair-replay/1",
+  "generated": "2026-11-29T02:45:34.718745+00:00",
+  "total": 117,
+  "ok": 101,
+  "malformed": 16,
+  "valid": 114,
+  "repaired": 13,
+  "draft_only": 3,
+  "field_retry_eligible": 1,
+  "unrepairable": 2,
+  "field_retry_rows": 0,
+  "skipped": 0,
+  "by_stage": {
+    "triage": {
+      "total": 31,
+      "ok": 24,
+      "malformed": 7,
+      "valid": 29,
+      "repaired": 5,
+      "draft_only": 2,
+      "field_retry_eligible": 1,
+      "unrepairable": 1
+    },
+    "analyze": {
+      "total": 17,
+      "ok": 12,
+      "malformed": 5,
+      "valid": 16,
+      "repaired": 4,
+      "draft_only": 1,
+      "field_retry_eligible": 0,
+      "unrepairable": 1
+    },
+    "verify": {
+      "total": 26,
+      "ok": 25,
+      "malformed": 1,
+      "valid": 26,
+      "repaired": 1,
+      "draft_only": 0,
+      "field_retry_eligible": 0,
+      "unrepairable": 0
+    },
+    "compare": {
+      "total": 17,
+      "ok": 16,
+      "malformed": 1,
+      "valid": 17,
+      "repaired": 1,
+      "draft_only": 0,
+      "field_retry_eligible": 0,
+      "unrepairable": 0
+    },
+    "verify_comparison": {
+      "total": 14,
+      "ok": 13,
+      "malformed": 1,
+      "valid": 14,
+      "repaired": 1,
+      "draft_only": 0,
+      "field_retry_eligible": 0,
+      "unrepairable": 0
+    },
+    "matrix": {
+      "total": 6,
+      "ok": 5,
+      "malformed": 1,
+      "valid": 6,
+      "repaired": 1,
+      "draft_only": 0,
+      "field_retry_eligible": 0,
+      "unrepairable": 0
+    },
+    "verify_matrix": {
+      "total": 6,
+      "ok": 6,
+      "malformed": 0,
+      "valid": 6,
+      "repaired": 0,
+      "draft_only": 0,
+      "field_retry_eligible": 0,
+      "unrepairable": 0
+    }
+  },
+  "repairs": {
+    "truncate": 2,
+    "trailing_data": 4,
+    "drop": 14,
+    "comma": 8
+  },
+  "retry_before": 0.1368,
+  "retry_after": 0.0256
+}

@@ -10,6 +10,8 @@ Category = Annotated[str, Field(pattern=r"^[a-z-]+(?:\.[A-Za-z][A-Za-z0-9-]{0,15
 Term = Annotated[str, Field(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9 -]{0,79}$")]
 Verdict = Literal["supported", "contradicted", "insufficient"]
 RuleVerdict = Literal["satisfied", "violated", "unknown", "not_triggered"]
+Relatedness = Literal["core", "adjacent", "unrelated", "insufficient"]
+CounterVerdict = Literal["none", "counterevidence", "insufficient"]
 
 
 class Schema(BaseModel):
@@ -44,6 +46,41 @@ def validate_query_rqs(questions, queries):
             raise ValueError("Query must reference distinct configured RQ IDs")
 
 
+class ScopeContract(Schema):
+    rq_id: Short
+    central_concept: Short
+    allowed_adjacent: list[Short] = Field(default_factory=list, max_length=4)
+    excluded_families: list[Short] = Field(default_factory=list, max_length=4)
+    # Explicit rule ids that carry the central concept (e.g. ["R1.2"]). When
+    # present they win over the term-overlap fallback.
+    central_rules: list[Short] = Field(default_factory=list, max_length=4)
+    central_terms: list[Term] = Field(default_factory=list, max_length=12)
+
+
+def validate_scope_contracts(questions, contracts):
+    """Structural checks for optional scope contracts.
+
+    Empty contracts always pass so old topic revisions keep loading. Missing
+    contracts are a warning (see contract.soft_conflicts), not an error.
+    """
+    rqs = [question.rq_id for question in questions]
+    ids = [item.rq_id for item in contracts]
+    if len(set(ids)) != len(ids) or not set(ids) <= set(rqs):
+        raise ValueError("Scope contracts must reference distinct configured RQ IDs")
+    positions = {question.rq_id: index for index, question in enumerate(questions, 1)}
+    by_rq = {question.rq_id: question for question in questions}
+    for item in contracts:
+        index = positions[item.rq_id]
+        valid = {f"R{index}.{j}"
+                 for j in range(1, len(by_rq[item.rq_id].requirements) + 1)}
+        if not set(item.central_rules) <= valid:
+            raise ValueError("Scope central_rules must name this RQ's decisive requirements")
+        overlap = ({term.casefold() for term in item.allowed_adjacent}
+                   & {term.casefold() for term in item.excluded_families})
+        if overlap:
+            raise ValueError("A family cannot be both allowed_adjacent and excluded")
+
+
 class Clarification(Schema):
     question: Short
     answer: Short
@@ -56,6 +93,7 @@ class Topic(Schema):
     background: Text = ""
     mode: Literal["focused", "exploratory"]
     questions: list[Question] = Field(min_length=1, max_length=3)
+    scope_contracts: list[ScopeContract] = Field(default_factory=list, max_length=3)
     exclusions: list[Short] = Field(default_factory=list, max_length=4)
     queries: list[Query | LegacyQuery] = Field(min_length=1, max_length=3)
     # Empty categories means the whole of arXiv (no category scope filter).
@@ -82,6 +120,7 @@ class Topic(Schema):
     @model_validator(mode="after")
     def validate_configuration(self):
         validate_query_rqs(self.questions, self.queries)
+        validate_scope_contracts(self.questions, self.scope_contracts)
         if self.mode == "focused" and any(not q.requirements for q in self.questions):
             raise ValueError("Focused RQs need at least one decisive requirement")
         return self
@@ -106,6 +145,7 @@ class TopicDraft(Schema):
     mode: Literal["focused", "exploratory"]
     name: Short | None = None
     questions: list[DraftQuestion] = Field(min_length=1, max_length=3)
+    scope_contracts: list[ScopeContract] = Field(default_factory=list, max_length=3)
     queries: list[Query] = Field(min_length=1, max_length=3)
     exclusions: list[Short] = Field(max_length=4)
     pending_confirmations: list[Short] = Field(max_length=6)
@@ -117,6 +157,7 @@ class TopicDraft(Schema):
     @model_validator(mode="after")
     def validate_configuration(self):
         validate_query_rqs(self.questions, self.queries)
+        validate_scope_contracts(self.questions, self.scope_contracts)
         if self.mode == "focused" and any(not q.requirements for q in self.questions):
             raise ValueError("Focused RQs need at least one decisive requirement")
         return self
@@ -199,10 +240,26 @@ class Relevance(Schema):
     reason: Short | None = None
 
 
+class ScopeMatch(Schema):
+    rq_id: Short
+    relation: Relatedness
+    reason: Short | None = None
+    claim_indices: list[int] = Field(default_factory=list, max_length=8)
+
+
+class CounterCheck(Schema):
+    rq_id: Short
+    verdict: CounterVerdict
+    reason: Short | None = None
+    claim_indices: list[int] = Field(default_factory=list, max_length=8)
+
+
 class Verification(Schema):
     claims: list[Verdict] = Field(max_length=8)
     rules: list[RuleMatch] = Field(max_length=16)
     relevance: list[Relevance] = Field(max_length=3)
+    scope: list[ScopeMatch] = Field(default_factory=list, max_length=3)
+    counter: list[CounterCheck] = Field(default_factory=list, max_length=3)
     repair_search: Short | None
 
 
@@ -253,6 +310,7 @@ class StateRq(Schema):
     rq_id: Short
     summary: Short
     resolved_questions: list[Short] = Field(default_factory=list, max_length=3)
+    resolved_fact_ids: list[Short] = Field(default_factory=list, max_length=6)
     changes: list[StateChange] = Field(default_factory=list, max_length=3)
     confidence: Literal["low", "medium", "high"]
 

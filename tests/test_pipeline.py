@@ -735,6 +735,47 @@ def test_decide_ignores_out_of_range_claim_indices():
     assert method["status"] == "uncited" and method["fact_ids"] == []
 
 
+def test_decide_with_scope_contract_separates_relation_and_gate():
+    config = topic().model_dump(mode="json")
+    config["scope_contracts"] = [{
+        "rq_id": config["questions"][0]["rq_id"],
+        "central_concept": "process score selects intermediate steps",
+        "excluded_families": ["KV cache compression"],
+        "central_rules": ["R1.1"],
+    }]
+    scoped = Topic.model_validate(config)
+    pdf = locate("Process scores rank candidate actions.", "pdf", page=1)
+    proposal = card_proposal([
+        {"statement": "Process scores rank candidate actions.",
+         "evidence_ids": [pdf.id]},
+    ], {"method": {"text": "Ranks candidates", "claim_indices": [0]}})
+
+    def check(relation):
+        verification = Verification.model_validate({
+            "claims": ["supported"],
+            "rules": [{"id": "R1.1", "verdict": "satisfied", "claim_indices": [0]}],
+            "relevance": [{"id": "rq1", "verdict": "supported",
+                           "claim_indices": [0], "high_priority": True}],
+            "scope": [{"rq_id": "rq1", "relation": relation,
+                       "claim_indices": [0]}],
+            "counter": [{"rq_id": "rq1", "verdict": "none"}],
+            "repair_search": None,
+        })
+        return decide(scoped, {"evidence": [pdf], "proposal": proposal,
+                               "verification": verification})
+
+    adjacent = check("adjacent")
+    assert adjacent["decision"] == "skip"
+    assert adjacent["rules"]["R1.1"] == "unknown"
+    assert adjacent["relatedness"] == {"rq1": "adjacent"}
+    assert adjacent["recommendation"]["action"] == "skip"
+
+    core = check("core")
+    assert core["decision"] == "include"
+    assert core["relatedness"] == {"rq1": "core"}
+    assert core["recommendation"]["abstract_only"] is False
+
+
 def test_investigate_writes_fulltext_reading_from_analyze(tmp_path, monkeypatch):
     async def run():
         async def fetch(gateway, candidate):
@@ -1412,6 +1453,21 @@ def test_invalid_topic_returns_readable_error(tmp_path):
         assert response.status_code == 422
         detail = response.json()["detail"]
         assert isinstance(detail, str) and "配置校验失败" in detail
+
+
+def test_scope_conflicts_block_and_soft_warnings_return(tmp_path):
+    with TestClient(workspace_app(tmp_path / "state.sqlite")) as client:
+        config = topic().model_dump(mode="json")
+        config["scope_contracts"] = [{
+            "rq_id": "rq1", "central_concept": "x",
+            "allowed_adjacent": ["same family"],
+            "excluded_families": ["same family"],
+        }]
+        assert client.post("/api/topics", json=config).status_code == 422
+        config["scope_contracts"] = [{"rq_id": "rq1", "central_concept": "x"}]
+        response = client.post("/api/topics", json=config)
+        assert response.status_code == 201, response.text
+        assert response.json()["contract_warnings"]
 
 
 def test_phase_label_maps_internal_stage(tmp_path):
@@ -2357,7 +2413,7 @@ def test_matrix_single_and_abstract_only_status(tmp_path):
                                ids["topic_id"], []))
     assert matrix["status"] == "abstract_only"
     assert [row["version"] for row in matrix["abstract_band"]] == ["2401.30002v1"]
-    assert matrix["questions"][0]["status"] == "no_papers"
+    assert matrix["questions"][0]["status"] == "abstract_only"
 
 
 def matrix_synthesis_inputs():
@@ -3582,6 +3638,34 @@ def test_live_run_three_plan_stages_and_two_waves(tmp_path, monkeypatch):
     assert reason == "capacity"
 
 
+def test_run_posture_counts_fresh_base_candidates(tmp_path, monkeypatch):
+    from decimal import Decimal
+
+    from paperwatch.tools import Model
+
+    store = Store(tmp_path / "state.sqlite")
+    config = topic().model_copy(update={"seeds": [], "max_candidates": 1})
+    ids = store.save_topic(config)
+    application = Application(store)
+    first = paper()
+    second = first.model_copy(update={"version": "2401.15065v1",
+                                      "updated": "2026-11-26T10:00:00Z"})
+    plan_calls, screened = [], []
+    _wave_fakes(monkeypatch, first, second, plan_calls, screened,
+                stop="coverage_sufficient")
+    model = Model("https://example.org", "test", "k", Decimal(0), Decimal(0))
+    store.execute("INSERT INTO runs(id,topic,revision,mode,status) VALUES(?,?,?,?,?)",
+                  ("run", ids["topic_id"], ids["revision_id"], "live", "running"))
+    asyncio.run(application.run("run", ids["topic_id"], ids["revision_id"], config,
+                                "live", None, model))
+    posture = [json.loads(row["data"]) for row in store.rows(
+        "SELECT data FROM events WHERE run='run' AND stage='run_posture' ORDER BY id")]
+    assert posture
+    assert posture[-1]["new_base"] == 2
+    assert posture[-1]["fresh"] == 2
+    assert posture[-1]["new_expanded"] == 0
+
+
 def test_gap_resolved_and_coverage_sufficient_termination(tmp_path, monkeypatch):
     from decimal import Decimal
 
@@ -4125,6 +4209,11 @@ def test_record_corrections_decision_relevance_card(tmp_path):
              "relevance": [{"id": "rq1", "verdict": "supported",
                             "claim_indices": [0], "high_priority": True}],
              "rules": {"R1.1": "satisfied"}, "unresolved_gaps": [],
+             "facts": [{"id": "f1", "statement": "new evidence",
+                        "decision_basis": True, "rq_ids": ["rq1"],
+                        "evidence": [{"id": "e1", "field": "pdf", "page_index": 1,
+                                      "start": 0, "end": 5, "quote": "x",
+                                      "source_hash": "new-page-hash"}]}],
              "reading": {"fields": {"method": {"text": "new method",
                                                "status": "verified"}}}}
     _insert_result(store, "old", version, before)
@@ -4134,8 +4223,9 @@ def test_record_corrections_decision_relevance_card(tmp_path):
     kinds = {(row["kind"], row["field"]) for row in store.corrections("run")}
     assert ("decision", "decision") in kinds
     assert ("relevance", "rq1") in kinds
-    assert ("card", "method") in kinds
     assert ("rule", "R1.1") in kinds
+    assert ("wording", "card.method") in kinds
+    assert ("wording", "gap.removed") in kinds
     assert count >= 4
 
 
@@ -4149,7 +4239,11 @@ def test_build_state_merges_model_and_resolves_known_questions(tmp_path):
     survey = question_key({q.rq_id: q.model_dump() for q in config.questions})
     questions = {q.rq_id: q.model_dump() for q in config.questions}
     store.execute("INSERT INTO runs(id,topic,revision,mode,status) VALUES(?,?,?,?,?)",
+                  ("old", ids["topic_id"], ids["revision_id"], "live", "completed"))
+    store.execute("INSERT INTO runs(id,topic,revision,mode,status) VALUES(?,?,?,?,?)",
                   ("run", ids["topic_id"], ids["revision_id"], "live", "running"))
+    store.save_state("old", ids["topic_id"], survey, "rq1",
+                     {"open_questions": ["known gap"]}, "old-model")
     _insert_result(store, "run", paper().version, {
         "paper": paper().model_dump(), "questions": questions, "origin": "live",
         "decision": "include",
@@ -4165,6 +4259,7 @@ def test_build_state_merges_model_and_resolves_known_questions(tmp_path):
     draft = StateDraft(rqs=[StateRq(
         rq_id="rq1", summary="understanding S",
         resolved_questions=["known gap", "invented"],
+        resolved_fact_ids=["f1"],
         changes=[StateChange(kind="converged", text="gap closed")],
         confidence="high")])
     gateway = _plan_gateway(store, config, draft)
@@ -4237,10 +4332,16 @@ def test_state_tasks_corrections_endpoints_and_brief(tmp_path):
             "open_questions": ["open gap"], "changes": [{"kind": "new", "text": "new paper"}]})
         store.add_correction("run", record["topic_id"], survey, paper().version,
                              "decision", "decision", "review", "include")
+        store.add_correction("run", record["topic_id"], survey, paper().version,
+                             "wording", "card.method", "old phrase", "new phrase")
+        store.add_correction("run", record["topic_id"], survey, paper().version,
+                             "drift", "priority.priority", "high", "normal")
         store.add_task(record["topic_id"], survey, "verify", "open gap", rq_id="rq1")
         body = client.get("/api/runs/run/brief").text
         assert "## 研究状态" in body and "state S" in body
         assert "## 本轮修正" in body and "review → include" in body
+        assert "### 措辞更新（wording）" in body
+        assert "### 重分析漂移（drift）" in body
         assert client.get(f"/api/topics/{record['topic_id']}/state").json()["state"]
         assert client.get(f"/api/topics/{record['topic_id']}/tasks").json()["tasks"]
         assert client.get("/api/runs/run/corrections").json()["corrections"]

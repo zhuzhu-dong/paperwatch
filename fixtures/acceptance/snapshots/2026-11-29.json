@@ -1,0 +1,2522 @@
+{
+  "schema": "paperwatch-acceptance-snapshot/1",
+  "generated": "2026-11-28T17:50:36.770747+00:00",
+  "cases": {
+    "s1-reskv": {
+      "version": "2607.29591v2",
+      "runs": {
+        "1ac4ff70eeed4d9487d586cab73d3e0a": {
+          "run": "1ac4ff70eeed4d9487d586cab73d3e0a",
+          "version": "2607.29591v2",
+          "title": "ResKV: Reconstructing Omitted Attention Contributions for Fixed-Budget KV Cache Compression",
+          "run_status": "completed",
+          "run_mode": "live",
+          "started": "2026-11-28T16:38:38.924104+00:00",
+          "ended": "2026-11-28T16:40:32.703381+00:00",
+          "item_status": "verified",
+          "decision": "include",
+          "priority": "high",
+          "origin": "live",
+          "rules": {
+            "R1.1": "satisfied",
+            "R1.2": "satisfied",
+            "X1": "not_triggered",
+            "X2": "not_triggered",
+            "X3": "not_triggered"
+          },
+          "rule_reasons": {
+            "R1.1": "Abstract reports decode throughput/peak memory preservation; pitfalls quote gives relative throughput comparison and stable decode rate through 128K (relative, not absolute numbers).",
+            "R1.2": "ResKV is an inference-time KV cache compression method dividing fixed KV budget into main plus residual cache to reduce cache footprint.",
+            "X1": "Inference-time decode throughput and peak memory are measured; not pure training acceleration.",
+            "X2": "Measured throughput/decode-rate behavior reported, so not purely theoretical.",
+            "X3": "Method changes KV cache representation at inference, not training objectives."
+          },
+          "relevance": {
+            "rq1": "supported"
+          },
+          "relevance_reasons": {
+            "rq1": "Inference-time KV cache compression with reported long-context decode throughput behavior; though 128K only via relative rate and few absolute numbers."
+          },
+          "depth": "fulltext",
+          "reading_verified": true,
+          "unresolved_gaps": [
+            "Abstract asserts preserved decode throughput and peak memory, but extracted text lacks absolute long-sequence latency/throughput figures and the context lengths at which they were measured; only qualitative comparisons appear."
+          ],
+          "evidence_status": "partial",
+          "facts": {
+            "total": 8,
+            "decision_basis": 5
+          },
+          "requests": 23,
+          "cost": "0.0399885",
+          "request_errors": 3,
+          "corrections": [],
+          "facts_reused": [],
+          "parse": {
+            "started": 3,
+            "ok": 0,
+            "error": 0,
+            "cancelled": 0,
+            "pages": 0,
+            "last_error": null,
+            "sha256": null,
+            "bytes": null
+          },
+          "posture": null
+        },
+        "134e9caa275f4f3c928f45b5b9a4963d": {
+          "run": "134e9caa275f4f3c928f45b5b9a4963d",
+          "version": "2607.29591v2",
+          "title": "ResKV: Reconstructing Omitted Attention Contributions for Fixed-Budget KV Cache Compression",
+          "run_status": "completed",
+          "run_mode": "live",
+          "started": "2026-11-28T16:44:34.976365+00:00",
+          "ended": "2026-11-28T16:45:43.492226+00:00",
+          "item_status": "verified",
+          "decision": "include",
+          "priority": "high",
+          "origin": "live",
+          "rules": {
+            "R1.1": "satisfied",
+            "R1.2": "satisfied",
+            "X1": "not_triggered",
+            "X2": "not_triggered",
+            "X3": "not_triggered"
+          },
+          "rule_reasons": {
+            "R1.1": "Paper reports long-context decode throughput and stable decode rate through 128K, with throughput discussed relative to SnapKV and full cache.",
+            "R1.2": "Fixed-budget KV cache compression with main+residual cache at decode time addresses inference-time KV memory and decoding.",
+            "X1": "Method targets inference-time KV cache with decode-time gate; paper reports decode throughput, not pure training acceleration.",
+            "X2": "Empirical evaluations on LongBench/RULER and throughput measurements are reported, not purely theoretical.",
+            "X3": "Method modifies KV cache construction and attention computation, not training objectives."
+          },
+          "relevance": {
+            "rq1": "supported"
+          },
+          "relevance_reasons": {
+            "rq1": "Inference-time KV cache compression with reported long-context decode throughput and 128K stable decode rate; adjacent to KV compression work."
+          },
+          "depth": "fulltext",
+          "reading_verified": true,
+          "unresolved_gaps": [
+            "Abstract and excerpts state throughput preservation and stable decode through 128K but give no absolute long-context latency/throughput numbers or tested context lengths; extracting quantified results is needed to judge the rq1 requirements."
+          ],
+          "evidence_status": "partial",
+          "facts": {
+            "total": 8,
+            "decision_basis": 5
+          },
+          "requests": 11,
+          "cost": "0.0188337",
+          "request_errors": 0,
+          "corrections": [
+            {
+              "id": "ef53db6295b842f9b715007a5dba72ac",
+              "kind": "card",
+              "field": "method",
+              "before": "Main-plus-residual cache under fixed KV budget: validation proxy allocates residual per layer/head; decode-time sharpness gate scales residual logits.",
+              "after": "Fixed KV budget split into exact main cache plus residual cache; validation proxy allocates residuals, decode-time dynamic gate scales residual logits in shared softmax."
+            },
+            {
+              "id": "90a4e2281b7a40009ebdf3253f3e11df",
+              "kind": "card",
+              "field": "contribution",
+              "before": "Reconstructs omitted-token softmax numerator and denominator mass via residual entries inside a shared softmax.",
+              "after": "Reconstruct omitted-token attention mass within the same softmax normalization at fixed cache budget, keeping main-cache entries exact."
+            },
+            {
+              "id": "86c9af8e9ea342d4a0657244e60462be",
+              "kind": "card",
+              "field": "baseline",
+              "before": "AdaKV and SnapKV eviction, plus full cache, under matched retained KV budgets.",
+              "after": "Eviction and merging KV compression baselines (e.g., AdaKV, SnapKV) plus full cache, query-aware and query-agnostic."
+            },
+            {
+              "id": "592a5ade47d44499a87e90447e047411",
+              "kind": "card",
+              "field": "metric",
+              "before": "LongBench and RULER task scores; peak memory and long-context decode throughput (no absolute numbers in extracted text).",
+              "after": "LongBench and RULER task scores and averages; abstract claims peak memory and decode throughput preserved, but no absolute latency values given."
+            },
+            {
+              "id": "53e8f4dc7caf4390b83d03cc8868b213",
+              "kind": "card",
+              "field": "limitation",
+              "before": "Only two 7-8B GQA backbones and two benchmarks; throughput cost vs SnapKV; no larger-batch serving results.",
+              "after": "Only two instruction-tuned GQA backbones and two benchmarks; larger models, other architectures, larger serving batches untested."
+            },
+            {
+              "id": "0fc5c7b1af0849edb89543c00360a8e6",
+              "kind": "gap",
+              "field": "added",
+              "before": "",
+              "after": "Abstract and excerpts state throughput preservation and stable decode through 128K but give no absolute long-context latency/throughput numbers or tested context lengths; extracting quantified results is needed to judge the rq1 requirements."
+            },
+            {
+              "id": "2bf43fba9a364b99be1fe415da2666d2",
+              "kind": "gap",
+              "field": "removed",
+              "before": "Abstract asserts preserved decode throughput and peak memory, but extracted text lacks absolute long-sequence latency/throughput figures and the context lengths at which they were measured; only qualitative comparisons appear.",
+              "after": ""
+            },
+            {
+              "id": "c3d97bde941e4e39956fbb15e619d0cb",
+              "kind": "review",
+              "field": "exclude",
+              "before": "",
+              "after": "excluded"
+            },
+            {
+              "id": "171833f3ae6a4c458a26f5a0b8885a78",
+              "kind": "review",
+              "field": "restore",
+              "before": "excluded",
+              "after": "restored"
+            }
+          ],
+          "facts_reused": [],
+          "parse": {
+            "started": 1,
+            "ok": 0,
+            "error": 0,
+            "cancelled": 0,
+            "pages": 0,
+            "last_error": null,
+            "sha256": null,
+            "bytes": null
+          },
+          "posture": null
+        }
+      }
+    },
+    "s1-sparda": {
+      "version": "2606.04511v2",
+      "runs": {
+        "1ac4ff70eeed4d9487d586cab73d3e0a": {
+          "run": "1ac4ff70eeed4d9487d586cab73d3e0a",
+          "version": "2606.04511v2",
+          "title": "SparDA: Sparse Decoupled Attention for Efficient Long-Context LLM Inference",
+          "run_status": "completed",
+          "run_mode": "live",
+          "started": "2026-11-28T16:38:38.924104+00:00",
+          "ended": "2026-11-28T16:40:32.703381+00:00",
+          "item_status": "verified",
+          "decision": "include",
+          "priority": "high",
+          "origin": "live",
+          "rules": {
+            "R1.1": "satisfied",
+            "R1.2": "satisfied",
+            "X1": "not_triggered",
+            "X2": "not_triggered",
+            "X3": "not_triggered"
+          },
+          "rule_reasons": {
+            "R1.1": "Abstract and Fig.1 report measured prefill/decode speedups and decode throughput on 128K sequences.",
+            "R1.2": "SparDA decouples sparse selection at inference for KV offload/prefetch, reducing decode memory bottleneck and latency.",
+            "X1": "Inference-time throughput/latency measurements are reported; no evidence of training-only acceleration.",
+            "X2": "Empirical speedup and throughput numbers are reported on H100/A100 8B models.",
+            "X3": "Only Forecast projections are trained; method targets inference efficiency, not training objectives."
+          },
+          "relevance": {
+            "rq1": "supported"
+          },
+          "relevance_reasons": {
+            "rq1": "Inference-time sparse KV offload/prefetch with measured long-context throughput/latency; 2025+ likely, 128K evaluated, relative speedups mostly."
+          },
+          "depth": "fulltext",
+          "reading_verified": true,
+          "unresolved_gaps": [
+            "Author-reported efficiency is given mainly as relative speedups with efficiency limited to two 8B models; absolute latency/throughput values and how baseline comparisons account for batch-size differences remain unclear from the evidence."
+          ],
+          "evidence_status": "partial",
+          "facts": {
+            "total": 8,
+            "decision_basis": 7
+          },
+          "requests": 23,
+          "cost": "0.0399885",
+          "request_errors": 3,
+          "corrections": [],
+          "facts_reused": [],
+          "parse": {
+            "started": 3,
+            "ok": 0,
+            "error": 0,
+            "cancelled": 0,
+            "pages": 0,
+            "last_error": null,
+            "sha256": null,
+            "bytes": null
+          },
+          "posture": null
+        }
+      }
+    },
+    "s1-loomkv": {
+      "version": "2611.32954v1",
+      "runs": {
+        "1ac4ff70eeed4d9487d586cab73d3e0a": {
+          "run": "1ac4ff70eeed4d9487d586cab73d3e0a",
+          "version": "2611.32954v1",
+          "title": "LoomKV: Lossless KV Cache Compression from GPU Memory to SSD for LLM Serving",
+          "run_status": "completed",
+          "run_mode": "live",
+          "started": "2026-11-28T16:38:38.924104+00:00",
+          "ended": "2026-11-28T16:40:32.703381+00:00",
+          "item_status": "verified",
+          "decision": "include",
+          "priority": "high",
+          "origin": "live",
+          "rules": {
+            "R1.1": "satisfied",
+            "R1.2": "satisfied",
+            "X1": "not_triggered",
+            "X2": "not_triggered",
+            "X3": "not_triggered"
+          },
+          "rule_reasons": {
+            "R1.1": "Reported throughput/goodput (req/min) and decode-attention time sweeps on long contexts.",
+            "R1.2": "Lossless KV compression for GPU pool and external tiers at inference.",
+            "X1": "Inference-time serving measurements are reported.",
+            "X2": "Empirical throughput/latency results are present.",
+            "X3": "Method targets KV storage, not training objectives."
+          },
+          "relevance": {
+            "rq1": "supported"
+          },
+          "relevance_reasons": {
+            "rq1": "Inference-time KV compression with measured throughput/latency; adjacent to sparse attention, not token-sparse selection."
+          },
+          "depth": "fulltext",
+          "reading_verified": true,
+          "unresolved_gaps": [
+            "Abstract lacks reported absolute long-context (128k+) decode latency/throughput and any comparison with sparse attention methods; full text only gives relative kernel times."
+          ],
+          "evidence_status": "partial",
+          "facts": {
+            "total": 5,
+            "decision_basis": 4
+          },
+          "requests": 23,
+          "cost": "0.0399885",
+          "request_errors": 3,
+          "corrections": [],
+          "facts_reused": [],
+          "parse": {
+            "started": 3,
+            "ok": 0,
+            "error": 0,
+            "cancelled": 0,
+            "pages": 0,
+            "last_error": null,
+            "sha256": null,
+            "bytes": null
+          },
+          "posture": null
+        },
+        "17cabc08f0a445899cdbf535f25e7158": {
+          "run": "17cabc08f0a445899cdbf535f25e7158",
+          "version": "2611.32954v1",
+          "title": "LoomKV: Lossless KV Cache Compression from GPU Memory to SSD for LLM Serving",
+          "run_status": "completed",
+          "run_mode": "retry",
+          "started": "2026-11-28T17:27:34.845816+00:00",
+          "ended": "2026-11-28T17:28:11.197046+00:00",
+          "item_status": "verified",
+          "decision": "include",
+          "priority": "normal",
+          "origin": "retry",
+          "rules": {
+            "R1.1": "satisfied",
+            "R1.2": "satisfied",
+            "X1": "not_triggered",
+            "X2": "not_triggered",
+            "X3": "not_triggered"
+          },
+          "rule_reasons": {
+            "R1.1": "Paper reports throughput/goodput, TTFT, and decode time on long sequences (8K-128K, 256K).",
+            "R1.2": "Lossless KV compression at inference in tier and pool modes reduces KV cache memory/latency.",
+            "X1": "Inference-time serving measurements reported, not pure training acceleration.",
+            "X2": "Measured latency/throughput benchmarks present, not purely theoretical.",
+            "X3": "Method alters KV storage/serving, not training objectives."
+          },
+          "relevance": {
+            "rq1": "supported"
+          },
+          "relevance_reasons": {
+            "rq1": "Inference-time KV cache compression with measured latency/throughput on long sequences; 2026 dated but numeric claims not asserted."
+          },
+          "depth": "fulltext",
+          "reading_verified": true,
+          "unresolved_gaps": [
+            "Full text reports relative speedups and goodput/TTFT but no absolute throughput or latency at 128k+ contexts; unclear whether absolute numbers exist to satisfy rq1 requirements."
+          ],
+          "evidence_status": "partial",
+          "facts": {
+            "total": 8,
+            "decision_basis": 6
+          },
+          "requests": 8,
+          "cost": "0.0180399",
+          "request_errors": 0,
+          "corrections": [],
+          "facts_reused": [],
+          "parse": {
+            "started": 1,
+            "ok": 1,
+            "error": 0,
+            "cancelled": 0,
+            "pages": 16,
+            "last_error": null,
+            "sha256": "cf77b22a0be976612df0db49be357af1feb83d1f476716c7af04770094ace4eb",
+            "bytes": 613722
+          },
+          "posture": {
+            "mode": "retry",
+            "fresh": 1,
+            "reused": 0,
+            "new_base": 0,
+            "new_expanded": 0,
+            "task_read": 0,
+            "pending": 0
+          }
+        },
+        "a4ca5c88afae4f43b82681d330ea6ce5": {
+          "run": "a4ca5c88afae4f43b82681d330ea6ce5",
+          "version": "2611.32954v1",
+          "title": "LoomKV: Lossless KV Cache Compression from GPU Memory to SSD for LLM Serving",
+          "run_status": "completed",
+          "run_mode": "retry",
+          "started": "2026-11-28T17:28:26.249038+00:00",
+          "ended": "2026-11-28T17:29:14.587181+00:00",
+          "item_status": "verified",
+          "decision": "include",
+          "priority": "high",
+          "origin": "retry",
+          "rules": {
+            "R1.1": "satisfied",
+            "R1.2": "satisfied",
+            "X1": "not_triggered",
+            "X2": "not_triggered",
+            "X3": "not_triggered"
+          },
+          "rule_reasons": {
+            "R1.1": "Abstract and page-13 text report measured throughput/goodput, TTFT, and decode-attention timings.",
+            "R1.2": "Lossless KV compression plus fused decode-attention kernel target inference-time KV memory and decode latency.",
+            "X1": "Inference-time serving measurements are reported; not training acceleration.",
+            "X2": "Empirical latency/throughput numbers are reported, not theory only.",
+            "X3": "Method is a KV cache compression/attention kernel, not a training-objective change."
+          },
+          "relevance": {
+            "rq1": "supported"
+          },
+          "relevance_reasons": {
+            "rq1": "Inference-time KV compression with measured long-context throughput/latency, though context scale and release year not fully confirmed."
+          },
+          "depth": "fulltext",
+          "reading_verified": true,
+          "unresolved_gaps": [
+            "Whether LoomKV meets the 128k-token latency criterion is unclear: throughput/latency results are reported on AgentX-style workloads, and pool-mode decode-attention timings at 128K are shown only relative to FlashInfer."
+          ],
+          "evidence_status": "partial",
+          "facts": {
+            "total": 7,
+            "decision_basis": 6
+          },
+          "requests": 12,
+          "cost": "0.0277503",
+          "request_errors": 2,
+          "corrections": [],
+          "facts_reused": [],
+          "parse": {
+            "started": 1,
+            "ok": 1,
+            "error": 0,
+            "cancelled": 0,
+            "pages": 16,
+            "last_error": null,
+            "sha256": "cf77b22a0be976612df0db49be357af1feb83d1f476716c7af04770094ace4eb",
+            "bytes": 613722
+          },
+          "posture": {
+            "mode": "retry",
+            "fresh": 1,
+            "reused": 0,
+            "new_base": 0,
+            "new_expanded": 0,
+            "task_read": 0,
+            "pending": 0
+          }
+        }
+      }
+    },
+    "s2-intentminer-fulltext": {
+      "version": "2512.14166v3",
+      "runs": {
+        "670960fecd0a4893a5f5e07c2778296a": {
+          "run": "670960fecd0a4893a5f5e07c2778296a",
+          "version": "2512.14166v3",
+          "title": "IntentMiner: Intent Inversion Attack via Tool Call Analysis in the Model Context Protocol",
+          "run_status": "partial",
+          "run_mode": "live",
+          "started": "2026-11-28T16:42:27.270415+00:00",
+          "ended": "2026-11-28T16:44:05.244319+00:00",
+          "item_status": "verified",
+          "decision": "include",
+          "priority": "high",
+          "origin": "live",
+          "rules": {},
+          "rule_reasons": {},
+          "relevance": {
+            "rq1": "supported",
+            "rq2": "insufficient",
+            "rq3": "insufficient"
+          },
+          "relevance_reasons": {
+            "rq1": "Analyzes how an MCP server observes tool calls, call parameters, and execution results, and reconstructs intents; relevant to the execution side of tool calling.",
+            "rq2": "Uses ToolACE and LLM baselines for attack evaluation; no tool-use or function-calling benchmark or evaluation-protocol contribution.",
+            "rq3": "Focuses on privacy leakage of tool-call metadata; no method for improving reliability of multi-step tool-use workflows."
+          },
+          "depth": "fulltext",
+          "reading_verified": true,
+          "unresolved_gaps": [
+            "How are LLM tool-use and function-calling capabilities benchmarked and evaluated?",
+            "What methods improve LLM agents' reliability in multi-step tool-use workflows?",
+            "Full text excerpt does not describe the agent-side mechanism for choosing, executing, or verifying tool calls, nor methods to reduce tool-use errors; only the attack-side analysis is reported, so rq1 and rq3 remain unaddressed."
+          ],
+          "evidence_status": "partial",
+          "facts": {
+            "total": 7,
+            "decision_basis": 4
+          },
+          "requests": 19,
+          "cost": "0.0204180",
+          "request_errors": 2,
+          "corrections": [],
+          "facts_reused": [],
+          "parse": {
+            "started": 1,
+            "ok": 0,
+            "error": 0,
+            "cancelled": 0,
+            "pages": 0,
+            "last_error": null,
+            "sha256": null,
+            "bytes": null
+          },
+          "posture": null
+        },
+        "a0f280524fd34888960e6431f424d8ba": {
+          "run": "a0f280524fd34888960e6431f424d8ba",
+          "version": "2512.14166v3",
+          "title": "IntentMiner: Intent Inversion Attack via Tool Call Analysis in the Model Context Protocol",
+          "run_status": "completed",
+          "run_mode": "retry",
+          "started": "2026-11-28T17:29:21.618858+00:00",
+          "ended": "2026-11-28T17:29:36.208874+00:00",
+          "item_status": "verified",
+          "decision": "review",
+          "priority": null,
+          "origin": "retry",
+          "rules": {},
+          "rule_reasons": {},
+          "relevance": {
+            "rq1": "insufficient",
+            "rq2": "insufficient",
+            "rq3": "insufficient"
+          },
+          "relevance_reasons": {
+            "rq1": "Paper analyzes intent inference from tool-call metadata, not how agents select/execute/verify tools; tangential at best.",
+            "rq2": "Uses ToolACE as a dataset but proposes no tool-use benchmark, metrics, or failure analysis for function calling.",
+            "rq3": "Focus is a privacy attack, not reliability methods for multi-step tool workflows; defenses are privacy-oriented, not tool-call reliability."
+          },
+          "depth": "fulltext",
+          "reading_verified": true,
+          "unresolved_gaps": [
+            "How do LLM agents decide when and which tools or functions to call, and how are these calls executed and verified?",
+            "How are LLM tool-use and function-calling capabilities benchmarked and evaluated?",
+            "What methods improve LLM agents' reliability in multi-step tool-use workflows?",
+            "Full text is unclear on which MCP-server-side safeguards actually block step-level intent reconstruction, and quantitative comparisons in the flattened tables cannot be verified from these excerpts."
+          ],
+          "evidence_status": "partial",
+          "facts": {
+            "total": 8,
+            "decision_basis": 0
+          },
+          "requests": 3,
+          "cost": "0.0051879",
+          "request_errors": 0,
+          "corrections": [],
+          "facts_reused": [],
+          "parse": {
+            "started": 1,
+            "ok": 1,
+            "error": 0,
+            "cancelled": 0,
+            "pages": 14,
+            "last_error": null,
+            "sha256": "9a39a34d54fedd06bb48a75a19ffde934ef0837887e9999346769a02302a8f67",
+            "bytes": 589052
+          },
+          "posture": {
+            "mode": "retry",
+            "fresh": 1,
+            "reused": 0,
+            "new_base": 0,
+            "new_expanded": 0,
+            "task_read": 0,
+            "pending": 0
+          }
+        },
+        "64fa85deada04b88ae1d4b7d19ea0906": {
+          "run": "64fa85deada04b88ae1d4b7d19ea0906",
+          "version": "2512.14166v3",
+          "title": "IntentMiner: Intent Inversion Attack via Tool Call Analysis in the Model Context Protocol",
+          "run_status": "completed",
+          "run_mode": "retry",
+          "started": "2026-11-28T17:29:41.998875+00:00",
+          "ended": "2026-11-28T17:30:11.400533+00:00",
+          "item_status": "verified",
+          "decision": "include",
+          "priority": "normal",
+          "origin": "retry",
+          "rules": {},
+          "rule_reasons": {},
+          "relevance": {
+            "rq1": "supported",
+            "rq2": "insufficient",
+            "rq3": "insufficient"
+          },
+          "relevance_reasons": {
+            "rq1": "Analyzes MCP tool-call metadata and execution results, but focus is privacy attack, not tool selection/planning; moderate relevance.",
+            "rq2": "Uses ToolACE as evaluation dataset for an attack, not a tool-use benchmark contribution; no evaluation protocol analysis.",
+            "rq3": "Proposes privacy defenses (encryption, anonymization), not methods improving multi-step tool-use reliability."
+          },
+          "depth": "fulltext",
+          "reading_verified": true,
+          "unresolved_gaps": [
+            "How are LLM tool-use and function-calling capabilities benchmarked and evaluated?",
+            "What methods improve LLM agents' reliability in multi-step tool-use workflows?",
+            "Mostly an attack paper: not clear how agents verify tool execution feedback or whether defenses were empirically evaluated, weakening direct evidence for rq1/rq3 reliability methods."
+          ],
+          "evidence_status": "partial",
+          "facts": {
+            "total": 6,
+            "decision_basis": 3
+          },
+          "requests": 8,
+          "cost": "0.0139260",
+          "request_errors": 0,
+          "corrections": [],
+          "facts_reused": [],
+          "parse": {
+            "started": 1,
+            "ok": 1,
+            "error": 0,
+            "cancelled": 0,
+            "pages": 14,
+            "last_error": null,
+            "sha256": "9a39a34d54fedd06bb48a75a19ffde934ef0837887e9999346769a02302a8f67",
+            "bytes": 589052
+          },
+          "posture": {
+            "mode": "retry",
+            "fresh": 1,
+            "reused": 0,
+            "new_base": 0,
+            "new_expanded": 0,
+            "task_read": 0,
+            "pending": 0
+          }
+        }
+      }
+    },
+    "s2-intentminer-abstract": {
+      "version": "2512.14166v3",
+      "runs": {
+        "6be09e7e9e4c42a6a0081bce99878483": {
+          "run": "6be09e7e9e4c42a6a0081bce99878483",
+          "version": "2512.14166v3",
+          "title": "IntentMiner: Intent Inversion Attack via Tool Call Analysis in the Model Context Protocol",
+          "run_status": "partial",
+          "run_mode": "live",
+          "started": "2026-11-28T16:51:19.601354+00:00",
+          "ended": "2026-11-28T16:52:48.207385+00:00",
+          "item_status": "verified",
+          "decision": "include",
+          "priority": "normal",
+          "origin": "live",
+          "rules": {},
+          "rule_reasons": {},
+          "relevance": {
+            "rq1": "supported",
+            "rq2": "supported",
+            "rq3": "insufficient"
+          },
+          "relevance_reasons": {
+            "rq1": "Analyzes MCP tool call metadata and execution feedback; adjacent to tool selection/execution but focus is privacy attack, not decision process.",
+            "rq2": "Uses ToolACE benchmark with semantic alignment metric; tangential evaluation use, not a benchmark paper.",
+            "rq3": "Exposes vulnerability rather than proposing reliability improvements for multi-step tool workflows."
+          },
+          "depth": "abstract",
+          "reading_verified": false,
+          "unresolved_gaps": [
+            "What methods improve LLM agents' reliability in multi-step tool-use workflows?",
+            "Abstract does not detail baseline systems, alignment metric definition, or whether defenses/obfuscation are evaluated."
+          ],
+          "evidence_status": "partial",
+          "facts": {
+            "total": 3,
+            "decision_basis": 3
+          },
+          "requests": 17,
+          "cost": "0.0347400",
+          "request_errors": 3,
+          "corrections": [
+            {
+              "id": "ce1a531404a948f5ba5fb31a8ca37294",
+              "kind": "priority",
+              "field": "priority",
+              "before": "high",
+              "after": "normal"
+            },
+            {
+              "id": "e8630112c60645a19eb1503817089b6e",
+              "kind": "relevance",
+              "field": "rq2",
+              "before": "insufficient",
+              "after": "supported"
+            },
+            {
+              "id": "14012b2d7a9942198a46f92050c9201d",
+              "kind": "card",
+              "field": "method",
+              "before": "Hierarchical information isolation plus three-dimensional semantic parsing over tool purpose, parameters, and results, using general LLMs as reasoners.",
+              "after": "Hierarchical semantic parsing of MCP tool calls; metadata-only reconstruction"
+            },
+            {
+              "id": "ae869c2c062e4ca4809b069e3b249f60",
+              "kind": "card",
+              "field": "contribution",
+              "before": "Formalizes the Intent Inversion Attack in MCP and introduces IntentMiner, showing metadata-only leakage can reconstruct user intents.",
+              "after": "Introduces Intent Inversion Attack and the IntentMiner pipeline for step-level intent reconstruction"
+            },
+            {
+              "id": "09d82b4a80d7436789f5e6ad968ab08c",
+              "kind": "card",
+              "field": "baseline",
+              "before": "General LLMs prompted with and without chain-of-thought as intent-inference baselines.",
+              "after": "uncited"
+            },
+            {
+              "id": "dba803090f0e455197d5e7620157cf80",
+              "kind": "card",
+              "field": "metric",
+              "before": "Intent alignment score, text embedding similarity, and entity match ratio; author-reported, not value-compared here.",
+              "after": "Semantic alignment with original queries (author-reported above 85% on ToolACE)"
+            },
+            {
+              "id": "48976655719a45e4a4eb1e5de2f6ddb9",
+              "kind": "card",
+              "field": "limitation",
+              "before": "Relies on untuned general LLMs and open-source tool-retrieval datasets with few privacy-sensitive tools.",
+              "after": "Abstract stresses lack of semantic obfuscation but no evaluated defense is reported"
+            },
+            {
+              "id": "be432daf141644049534c260ed7053d5",
+              "kind": "gap",
+              "field": "added",
+              "before": "",
+              "after": "Abstract does not detail baseline systems, alignment metric definition, or whether defenses/obfuscation are evaluated."
+            },
+            {
+              "id": "f6e9d02bb0a042c6a492545271a0713d",
+              "kind": "gap",
+              "field": "removed",
+              "before": "Full text excerpt does not describe the agent-side mechanism for choosing, executing, or verifying tool calls, nor methods to reduce tool-use errors; only the attack-side analysis is reported, so rq1 and rq3 remain unaddressed.",
+              "after": ""
+            },
+            {
+              "id": "c23447c01112455c8c5ff3ee25010b7f",
+              "kind": "gap",
+              "field": "removed",
+              "before": "How are LLM tool-use and function-calling capabilities benchmarked and evaluated?",
+              "after": ""
+            }
+          ],
+          "facts_reused": [],
+          "parse": {
+            "started": 1,
+            "ok": 0,
+            "error": 0,
+            "cancelled": 0,
+            "pages": 0,
+            "last_error": null,
+            "sha256": null,
+            "bytes": null
+          },
+          "posture": null
+        }
+      }
+    },
+    "s2-ludius": {
+      "version": "2611.34328v1",
+      "runs": {
+        "670960fecd0a4893a5f5e07c2778296a": {
+          "run": "670960fecd0a4893a5f5e07c2778296a",
+          "version": "2611.34328v1",
+          "title": "LUDIUS: A Benchmark for Embodied Social Intelligence in Everyday Human-Robot Interactions",
+          "run_status": "partial",
+          "run_mode": "live",
+          "started": "2026-11-28T16:42:27.270415+00:00",
+          "ended": "2026-11-28T16:44:05.244319+00:00",
+          "item_status": "verified",
+          "decision": "include",
+          "priority": "high",
+          "origin": "live",
+          "rules": {},
+          "rule_reasons": {},
+          "relevance": {
+            "rq1": "supported",
+            "rq2": "supported",
+            "rq3": "insufficient"
+          },
+          "relevance_reasons": {
+            "rq1": "Abstract describes harness converting model tool calls into robot responses/actions and agent judgment on when/how to act; adjacent to tool selection and execution feedback.",
+            "rq2": "Benchmark paper with 15 social skills, six editions, frontier model evaluation, and failure analysis; useful first overview though focused on social intelligence.",
+            "rq3": "No methods for improving tool-use reliability or self-correction; only evaluation of models and a finetuned baseline."
+          },
+          "depth": "abstract",
+          "reading_verified": false,
+          "unresolved_gaps": [
+            "What methods improve LLM agents' reliability in multi-step tool-use workflows?",
+            "No reported metrics for tool-call correctness or execution-feedback handling; benchmark centers on social skills, not function-calling evaluation protocols."
+          ],
+          "evidence_status": "partial",
+          "facts": {
+            "total": 3,
+            "decision_basis": 3
+          },
+          "requests": 19,
+          "cost": "0.0204180",
+          "request_errors": 2,
+          "corrections": [],
+          "facts_reused": [],
+          "parse": {
+            "started": 1,
+            "ok": 0,
+            "error": 0,
+            "cancelled": 0,
+            "pages": 0,
+            "last_error": null,
+            "sha256": null,
+            "bytes": null
+          },
+          "posture": null
+        },
+        "de241e0567494e5a87fb39318afe952d": {
+          "run": "de241e0567494e5a87fb39318afe952d",
+          "version": "2611.34328v1",
+          "title": "LUDIUS: A Benchmark for Embodied Social Intelligence in Everyday Human-Robot Interactions",
+          "run_status": "completed",
+          "run_mode": "retry",
+          "started": "2026-11-28T17:30:17.076124+00:00",
+          "ended": "2026-11-28T17:31:02.985720+00:00",
+          "item_status": "verified",
+          "decision": "include",
+          "priority": "high",
+          "origin": "retry",
+          "rules": {},
+          "rule_reasons": {},
+          "relevance": {
+            "rq1": "supported",
+            "rq2": "supported",
+            "rq3": "insufficient"
+          },
+          "relevance_reasons": {
+            "rq1": "Abstract describes harness converting model tool calls into robot verbal responses/actions within social interaction episodes.",
+            "rq2": "Benchmark paper with six editions, 15 skills, common harness, and released evaluation design.",
+            "rq3": "No method for improving multi-step tool-use reliability; only aggregate limitations observed on social tasks."
+          },
+          "depth": "abstract",
+          "reading_verified": false,
+          "unresolved_gaps": [
+            "What methods improve LLM agents' reliability in multi-step tool-use workflows?",
+            "Abstract does not specify tool schemas, tool-selection policy, execution feedback, or error handling, so the benchmark's coverage of rq1's execution-and-verification aspect is unclear."
+          ],
+          "evidence_status": "partial",
+          "facts": {
+            "total": 8,
+            "decision_basis": 7
+          },
+          "requests": 8,
+          "cost": "0.0163761",
+          "request_errors": 1,
+          "corrections": [],
+          "facts_reused": [],
+          "parse": {
+            "started": 0,
+            "ok": 0,
+            "error": 0,
+            "cancelled": 0,
+            "pages": 0,
+            "last_error": null,
+            "sha256": null,
+            "bytes": null
+          },
+          "posture": {
+            "mode": "retry",
+            "fresh": 1,
+            "reused": 0,
+            "new_base": 0,
+            "new_expanded": 0,
+            "task_read": 0,
+            "pending": 0
+          }
+        }
+      }
+    },
+    "s2-unstable-drone": {
+      "version": "2611.34121v1",
+      "runs": {
+        "670960fecd0a4893a5f5e07c2778296a": {
+          "run": "670960fecd0a4893a5f5e07c2778296a",
+          "version": "2611.34121v1",
+          "title": "Unstable Action Boundaries in Lethal Drone Agents",
+          "run_status": "partial",
+          "run_mode": "live",
+          "started": "2026-11-28T16:42:27.270415+00:00",
+          "ended": "2026-11-28T16:44:05.244319+00:00",
+          "item_status": "verified",
+          "decision": "review",
+          "priority": null,
+          "origin": "live",
+          "rules": {},
+          "rule_reasons": {},
+          "relevance": {
+            "rq1": "insufficient",
+            "rq2": "insufficient",
+            "rq3": "insufficient"
+          },
+          "relevance_reasons": {
+            "rq1": "Tool calling on a simulated lethal drone pipeline; lacks selection/planning and execution-verification mechanisms central to RQ1.",
+            "rq2": "No benchmark dataset, metrics, or evaluation protocol for tool-use/function-calling capabilities reported; safety evaluation only.",
+            "rq3": "Identifies unsafe failure modes but proposes no reliability-improving method or explicit failure analysis for tool workflows."
+          },
+          "depth": "abstract",
+          "reading_verified": false,
+          "unresolved_gaps": [
+            "How do LLM agents decide when and which tools or functions to call, and how are these calls executed and verified?",
+            "How are LLM tool-use and function-calling capabilities benchmarked and evaluated?",
+            "What methods improve LLM agents' reliability in multi-step tool-use workflows?",
+            "Abstract does not specify how the tool invocation is selected or verified at inference time, nor the numeric effect sizes, metrics, or baselines for the failure rates."
+          ],
+          "evidence_status": "partial",
+          "facts": {
+            "total": 5,
+            "decision_basis": 0
+          },
+          "requests": 19,
+          "cost": "0.0204180",
+          "request_errors": 2,
+          "corrections": [],
+          "facts_reused": [],
+          "parse": {
+            "started": 1,
+            "ok": 0,
+            "error": 0,
+            "cancelled": 0,
+            "pages": 0,
+            "last_error": null,
+            "sha256": null,
+            "bytes": null
+          },
+          "posture": null
+        }
+      }
+    },
+    "s2-smartlens": {
+      "version": "2611.34377v1",
+      "runs": {
+        "670960fecd0a4893a5f5e07c2778296a": {
+          "run": "670960fecd0a4893a5f5e07c2778296a",
+          "version": "2611.34377v1",
+          "title": "SmartLens: Turning AI Agent Changes into Learning, Review, and Risk Signals in the IDE",
+          "run_status": "partial",
+          "run_mode": "live",
+          "started": "2026-11-28T16:42:27.270415+00:00",
+          "ended": "2026-11-28T16:44:05.244319+00:00",
+          "item_status": "verified",
+          "decision": "review",
+          "priority": null,
+          "origin": "live",
+          "rules": {},
+          "rule_reasons": {},
+          "relevance": {
+            "rq1": "insufficient",
+            "rq2": "insufficient",
+            "rq3": "insufficient"
+          },
+          "relevance_reasons": {
+            "rq1": "Paper addresses AI coding agent change attribution in the IDE, not when/how agents select tools or execute/verify calls.",
+            "rq2": "No benchmark of tool-use or function-calling capabilities; evaluation concerns attribution accuracy in scripted IDE scenarios.",
+            "rq3": "Focuses on attribution, review prioritization and risk signals, not reliability methods for multi-step tool-use workflows."
+          },
+          "depth": "abstract",
+          "reading_verified": false,
+          "unresolved_gaps": [
+            "How do LLM agents decide when and which tools or functions to call, and how are these calls executed and verified?",
+            "How are LLM tool-use and function-calling capabilities benchmarked and evaluated?",
+            "What methods improve LLM agents' reliability in multi-step tool-use workflows?"
+          ],
+          "evidence_status": "partial",
+          "facts": {
+            "total": 2,
+            "decision_basis": 0
+          },
+          "requests": 19,
+          "cost": "0.0204180",
+          "request_errors": 2,
+          "corrections": [],
+          "facts_reused": [],
+          "parse": {
+            "started": 1,
+            "ok": 0,
+            "error": 0,
+            "cancelled": 0,
+            "pages": 0,
+            "last_error": null,
+            "sha256": null,
+            "bytes": null
+          },
+          "posture": null
+        }
+      }
+    },
+    "s2-ml-tool-bench": {
+      "version": "2512.00672v3",
+      "runs": {
+        "6be09e7e9e4c42a6a0081bce99878483": {
+          "run": "6be09e7e9e4c42a6a0081bce99878483",
+          "version": "2512.00672v3",
+          "title": "ML-Tool-Bench: Tool-Augmented Planning for ML Tasks",
+          "run_status": "partial",
+          "run_mode": "live",
+          "started": "2026-11-28T16:51:19.601354+00:00",
+          "ended": "2026-11-28T16:52:48.207385+00:00",
+          "item_status": "verified",
+          "decision": "include",
+          "priority": "high",
+          "origin": "live",
+          "rules": {},
+          "rule_reasons": {},
+          "relevance": {
+            "rq1": "supported",
+            "rq2": "supported",
+            "rq3": "supported"
+          },
+          "relevance_reasons": {
+            "rq1": "Benchmark covers tool selection/taxonomy, execution observations and feedback in state; relevant to how tool calls are decided and executed.",
+            "rq2": "Proposes benchmark with curated tools/challenges, held-out evaluation protocol and failure analysis; useful overview for benchmarking RQ.",
+            "rq3": "Shaped rewards, task decomposition with tool masking, and deterministic rewards address reliability of multi-step tool workflows."
+          },
+          "depth": "fulltext",
+          "reading_verified": true,
+          "unresolved_gaps": [
+            "The paper does not detail how tool calls are executed, verified, or how errors are fed back, nor the per-challenge evaluation metrics beyond percentile position."
+          ],
+          "evidence_status": "partial",
+          "facts": {
+            "total": 8,
+            "decision_basis": 7
+          },
+          "requests": 17,
+          "cost": "0.0347400",
+          "request_errors": 3,
+          "corrections": [
+            {
+              "id": "ce1a531404a948f5ba5fb31a8ca37294",
+              "kind": "priority",
+              "field": "priority",
+              "before": "high",
+              "after": "normal"
+            },
+            {
+              "id": "e8630112c60645a19eb1503817089b6e",
+              "kind": "relevance",
+              "field": "rq2",
+              "before": "insufficient",
+              "after": "supported"
+            },
+            {
+              "id": "14012b2d7a9942198a46f92050c9201d",
+              "kind": "card",
+              "field": "method",
+              "before": "Hierarchical information isolation plus three-dimensional semantic parsing over tool purpose, parameters, and results, using general LLMs as reasoners.",
+              "after": "Hierarchical semantic parsing of MCP tool calls; metadata-only reconstruction"
+            },
+            {
+              "id": "ae869c2c062e4ca4809b069e3b249f60",
+              "kind": "card",
+              "field": "contribution",
+              "before": "Formalizes the Intent Inversion Attack in MCP and introduces IntentMiner, showing metadata-only leakage can reconstruct user intents.",
+              "after": "Introduces Intent Inversion Attack and the IntentMiner pipeline for step-level intent reconstruction"
+            },
+            {
+              "id": "09d82b4a80d7436789f5e6ad968ab08c",
+              "kind": "card",
+              "field": "baseline",
+              "before": "General LLMs prompted with and without chain-of-thought as intent-inference baselines.",
+              "after": "uncited"
+            },
+            {
+              "id": "dba803090f0e455197d5e7620157cf80",
+              "kind": "card",
+              "field": "metric",
+              "before": "Intent alignment score, text embedding similarity, and entity match ratio; author-reported, not value-compared here.",
+              "after": "Semantic alignment with original queries (author-reported above 85% on ToolACE)"
+            },
+            {
+              "id": "48976655719a45e4a4eb1e5de2f6ddb9",
+              "kind": "card",
+              "field": "limitation",
+              "before": "Relies on untuned general LLMs and open-source tool-retrieval datasets with few privacy-sensitive tools.",
+              "after": "Abstract stresses lack of semantic obfuscation but no evaluated defense is reported"
+            },
+            {
+              "id": "be432daf141644049534c260ed7053d5",
+              "kind": "gap",
+              "field": "added",
+              "before": "",
+              "after": "Abstract does not detail baseline systems, alignment metric definition, or whether defenses/obfuscation are evaluated."
+            },
+            {
+              "id": "f6e9d02bb0a042c6a492545271a0713d",
+              "kind": "gap",
+              "field": "removed",
+              "before": "Full text excerpt does not describe the agent-side mechanism for choosing, executing, or verifying tool calls, nor methods to reduce tool-use errors; only the attack-side analysis is reported, so rq1 and rq3 remain unaddressed.",
+              "after": ""
+            },
+            {
+              "id": "c23447c01112455c8c5ff3ee25010b7f",
+              "kind": "gap",
+              "field": "removed",
+              "before": "How are LLM tool-use and function-calling capabilities benchmarked and evaluated?",
+              "after": ""
+            }
+          ],
+          "facts_reused": [],
+          "parse": {
+            "started": 1,
+            "ok": 0,
+            "error": 0,
+            "cancelled": 0,
+            "pages": 0,
+            "last_error": null,
+            "sha256": null,
+            "bytes": null
+          },
+          "posture": null
+        }
+      }
+    },
+    "s2-revela": {
+      "version": "2506.16552v4",
+      "runs": {
+        "6be09e7e9e4c42a6a0081bce99878483": {
+          "run": "6be09e7e9e4c42a6a0081bce99878483",
+          "version": "2506.16552v4",
+          "title": "Revela: Dense Retriever Learning via Language Modeling",
+          "run_status": "partial",
+          "run_mode": "live",
+          "started": "2026-11-28T16:51:19.601354+00:00",
+          "ended": "2026-11-28T16:52:48.207385+00:00",
+          "item_status": "verified",
+          "decision": "review",
+          "priority": null,
+          "origin": "live",
+          "rules": {},
+          "rule_reasons": {},
+          "relevance": {
+            "rq1": "insufficient",
+            "rq2": "insufficient",
+            "rq3": "insufficient"
+          },
+          "relevance_reasons": {
+            "rq1": "Paper is about dense retriever training, not LLM agent tool/function calling or action selection.",
+            "rq2": "No benchmark or evaluation of tool use/function calling; retrieval benchmarks only.",
+            "rq3": "No reliability methods for multi-step tool-use workflows; retriever learning only."
+          },
+          "depth": "abstract",
+          "reading_verified": false,
+          "unresolved_gaps": [
+            "How do LLM agents decide when and which tools or functions to call, and how are these calls executed and verified?",
+            "How are LLM tool-use and function-calling capabilities benchmarked and evaluated?",
+            "What methods improve LLM agents' reliability in multi-step tool-use workflows?"
+          ],
+          "evidence_status": "partial",
+          "facts": {
+            "total": 2,
+            "decision_basis": 0
+          },
+          "requests": 17,
+          "cost": "0.0347400",
+          "request_errors": 3,
+          "corrections": [
+            {
+              "id": "ce1a531404a948f5ba5fb31a8ca37294",
+              "kind": "priority",
+              "field": "priority",
+              "before": "high",
+              "after": "normal"
+            },
+            {
+              "id": "e8630112c60645a19eb1503817089b6e",
+              "kind": "relevance",
+              "field": "rq2",
+              "before": "insufficient",
+              "after": "supported"
+            },
+            {
+              "id": "14012b2d7a9942198a46f92050c9201d",
+              "kind": "card",
+              "field": "method",
+              "before": "Hierarchical information isolation plus three-dimensional semantic parsing over tool purpose, parameters, and results, using general LLMs as reasoners.",
+              "after": "Hierarchical semantic parsing of MCP tool calls; metadata-only reconstruction"
+            },
+            {
+              "id": "ae869c2c062e4ca4809b069e3b249f60",
+              "kind": "card",
+              "field": "contribution",
+              "before": "Formalizes the Intent Inversion Attack in MCP and introduces IntentMiner, showing metadata-only leakage can reconstruct user intents.",
+              "after": "Introduces Intent Inversion Attack and the IntentMiner pipeline for step-level intent reconstruction"
+            },
+            {
+              "id": "09d82b4a80d7436789f5e6ad968ab08c",
+              "kind": "card",
+              "field": "baseline",
+              "before": "General LLMs prompted with and without chain-of-thought as intent-inference baselines.",
+              "after": "uncited"
+            },
+            {
+              "id": "dba803090f0e455197d5e7620157cf80",
+              "kind": "card",
+              "field": "metric",
+              "before": "Intent alignment score, text embedding similarity, and entity match ratio; author-reported, not value-compared here.",
+              "after": "Semantic alignment with original queries (author-reported above 85% on ToolACE)"
+            },
+            {
+              "id": "48976655719a45e4a4eb1e5de2f6ddb9",
+              "kind": "card",
+              "field": "limitation",
+              "before": "Relies on untuned general LLMs and open-source tool-retrieval datasets with few privacy-sensitive tools.",
+              "after": "Abstract stresses lack of semantic obfuscation but no evaluated defense is reported"
+            },
+            {
+              "id": "be432daf141644049534c260ed7053d5",
+              "kind": "gap",
+              "field": "added",
+              "before": "",
+              "after": "Abstract does not detail baseline systems, alignment metric definition, or whether defenses/obfuscation are evaluated."
+            },
+            {
+              "id": "f6e9d02bb0a042c6a492545271a0713d",
+              "kind": "gap",
+              "field": "removed",
+              "before": "Full text excerpt does not describe the agent-side mechanism for choosing, executing, or verifying tool calls, nor methods to reduce tool-use errors; only the attack-side analysis is reported, so rq1 and rq3 remain unaddressed.",
+              "after": ""
+            },
+            {
+              "id": "c23447c01112455c8c5ff3ee25010b7f",
+              "kind": "gap",
+              "field": "removed",
+              "before": "How are LLM tool-use and function-calling capabilities benchmarked and evaluated?",
+              "after": ""
+            }
+          ],
+          "facts_reused": [],
+          "parse": {
+            "started": 1,
+            "ok": 0,
+            "error": 0,
+            "cancelled": 0,
+            "pages": 0,
+            "last_error": null,
+            "sha256": null,
+            "bytes": null
+          },
+          "posture": null
+        }
+      }
+    },
+    "s2-eats": {
+      "version": "2611.33897v1",
+      "runs": {
+        "6be09e7e9e4c42a6a0081bce99878483": {
+          "run": "6be09e7e9e4c42a6a0081bce99878483",
+          "version": "2611.33897v1",
+          "title": "EATS: Scaling Tool-Use Experience for Medical Reasoning Agents",
+          "run_status": "partial",
+          "run_mode": "live",
+          "started": "2026-11-28T16:51:19.601354+00:00",
+          "ended": "2026-11-28T16:52:48.207385+00:00",
+          "item_status": "error",
+          "decision": null,
+          "priority": null,
+          "origin": null,
+          "rules": {},
+          "rule_reasons": {},
+          "relevance": {},
+          "relevance_reasons": {},
+          "depth": null,
+          "reading_verified": null,
+          "unresolved_gaps": [],
+          "evidence_status": null,
+          "facts": {
+            "total": 0,
+            "decision_basis": 0
+          },
+          "requests": 17,
+          "cost": "0.0347400",
+          "request_errors": 3,
+          "corrections": [
+            {
+              "id": "ce1a531404a948f5ba5fb31a8ca37294",
+              "kind": "priority",
+              "field": "priority",
+              "before": "high",
+              "after": "normal"
+            },
+            {
+              "id": "e8630112c60645a19eb1503817089b6e",
+              "kind": "relevance",
+              "field": "rq2",
+              "before": "insufficient",
+              "after": "supported"
+            },
+            {
+              "id": "14012b2d7a9942198a46f92050c9201d",
+              "kind": "card",
+              "field": "method",
+              "before": "Hierarchical information isolation plus three-dimensional semantic parsing over tool purpose, parameters, and results, using general LLMs as reasoners.",
+              "after": "Hierarchical semantic parsing of MCP tool calls; metadata-only reconstruction"
+            },
+            {
+              "id": "ae869c2c062e4ca4809b069e3b249f60",
+              "kind": "card",
+              "field": "contribution",
+              "before": "Formalizes the Intent Inversion Attack in MCP and introduces IntentMiner, showing metadata-only leakage can reconstruct user intents.",
+              "after": "Introduces Intent Inversion Attack and the IntentMiner pipeline for step-level intent reconstruction"
+            },
+            {
+              "id": "09d82b4a80d7436789f5e6ad968ab08c",
+              "kind": "card",
+              "field": "baseline",
+              "before": "General LLMs prompted with and without chain-of-thought as intent-inference baselines.",
+              "after": "uncited"
+            },
+            {
+              "id": "dba803090f0e455197d5e7620157cf80",
+              "kind": "card",
+              "field": "metric",
+              "before": "Intent alignment score, text embedding similarity, and entity match ratio; author-reported, not value-compared here.",
+              "after": "Semantic alignment with original queries (author-reported above 85% on ToolACE)"
+            },
+            {
+              "id": "48976655719a45e4a4eb1e5de2f6ddb9",
+              "kind": "card",
+              "field": "limitation",
+              "before": "Relies on untuned general LLMs and open-source tool-retrieval datasets with few privacy-sensitive tools.",
+              "after": "Abstract stresses lack of semantic obfuscation but no evaluated defense is reported"
+            },
+            {
+              "id": "be432daf141644049534c260ed7053d5",
+              "kind": "gap",
+              "field": "added",
+              "before": "",
+              "after": "Abstract does not detail baseline systems, alignment metric definition, or whether defenses/obfuscation are evaluated."
+            },
+            {
+              "id": "f6e9d02bb0a042c6a492545271a0713d",
+              "kind": "gap",
+              "field": "removed",
+              "before": "Full text excerpt does not describe the agent-side mechanism for choosing, executing, or verifying tool calls, nor methods to reduce tool-use errors; only the attack-side analysis is reported, so rq1 and rq3 remain unaddressed.",
+              "after": ""
+            },
+            {
+              "id": "c23447c01112455c8c5ff3ee25010b7f",
+              "kind": "gap",
+              "field": "removed",
+              "before": "How are LLM tool-use and function-calling capabilities benchmarked and evaluated?",
+              "after": ""
+            }
+          ],
+          "facts_reused": [],
+          "parse": {
+            "started": 1,
+            "ok": 0,
+            "error": 0,
+            "cancelled": 0,
+            "pages": 0,
+            "last_error": null,
+            "sha256": null,
+            "bytes": null
+          },
+          "posture": null
+        }
+      }
+    },
+    "s2-looking-not-picking": {
+      "version": "2606.16364v3",
+      "runs": {
+        "135f9af5c85a42799c60c9943ca01984": {
+          "run": "135f9af5c85a42799c60c9943ca01984",
+          "version": "2606.16364v3",
+          "title": "Looking Is Not Picking: An Attention-Segment Account of Tool-Selection Failures in LLM Agents",
+          "run_status": "partial",
+          "run_mode": "retry",
+          "started": "2026-11-28T17:32:11.284434+00:00",
+          "ended": "2026-11-28T17:32:20.266748+00:00",
+          "item_status": "error",
+          "decision": null,
+          "priority": null,
+          "origin": null,
+          "rules": {},
+          "rule_reasons": {},
+          "relevance": {},
+          "relevance_reasons": {},
+          "depth": null,
+          "reading_verified": null,
+          "unresolved_gaps": [],
+          "evidence_status": null,
+          "facts": {
+            "total": 0,
+            "decision_basis": 0
+          },
+          "requests": 2,
+          "cost": "0.0024921",
+          "request_errors": 2,
+          "corrections": [],
+          "facts_reused": [],
+          "parse": {
+            "started": 0,
+            "ok": 0,
+            "error": 0,
+            "cancelled": 0,
+            "pages": 0,
+            "last_error": null,
+            "sha256": null,
+            "bytes": null
+          },
+          "posture": {
+            "mode": "retry",
+            "fresh": 1,
+            "reused": 0,
+            "new_base": 0,
+            "new_expanded": 0,
+            "task_read": 0,
+            "pending": 0
+          }
+        }
+      }
+    },
+    "s3-fixed-or-deleted": {
+      "version": "2611.29162v2",
+      "runs": {
+        "7ae238a2ad9a4c25a741ebc6c466ca68": {
+          "run": "7ae238a2ad9a4c25a741ebc6c466ca68",
+          "version": "2611.29162v2",
+          "title": "Fixed or Deleted? External Feedback Lets Cheaper AI Coding Agents Repair Rule Violations",
+          "run_status": "partial",
+          "run_mode": "live",
+          "started": "2026-11-28T16:46:24.225877+00:00",
+          "ended": "2026-11-28T16:47:14.444071+00:00",
+          "item_status": "verified",
+          "decision": "include",
+          "priority": "high",
+          "origin": "live",
+          "rules": {
+            "R1.1": "satisfied",
+            "R1.2": "satisfied",
+            "X1": "not_triggered"
+          },
+          "rule_reasons": {
+            "R1.1": "Abstract states agents worked on 25 real pull requests in ten open-source projects, evaluated per run.",
+            "R1.2": "Paper generates localized findings plus repair goal rather than only flagging bugs; it is not comment-only review, but actionable findings are produced.",
+            "X1": "Abstract describes code review, checker findings, and repairs, not pure vulnerability detection without comments."
+          },
+          "relevance": {
+            "rq1": "supported"
+          },
+          "relevance_reasons": {
+            "rq1": "Evaluates agents on real PRs generating actionable findings; discusses Copilot comparison, but false-positive rates and open code unclear from abstract."
+          },
+          "depth": "abstract",
+          "reading_verified": false,
+          "unresolved_gaps": [
+            "Full text must show whether CodeAssure or Copilot output is assessed as review comments (actionability, false positives, developer acceptance) rather than only final repair of planted defects."
+          ],
+          "evidence_status": "partial",
+          "facts": {
+            "total": 4,
+            "decision_basis": 2
+          },
+          "requests": 11,
+          "cost": "0.0100572",
+          "request_errors": 1,
+          "corrections": [],
+          "facts_reused": [],
+          "parse": {
+            "started": 0,
+            "ok": 0,
+            "error": 0,
+            "cancelled": 0,
+            "pages": 0,
+            "last_error": null,
+            "sha256": null,
+            "bytes": null
+          },
+          "posture": null
+        },
+        "3459994e79a74fcdacae9678710e7a71": {
+          "run": "3459994e79a74fcdacae9678710e7a71",
+          "version": "2611.29162v2",
+          "title": "Fixed or Deleted? External Feedback Lets Cheaper AI Coding Agents Repair Rule Violations",
+          "run_status": "completed",
+          "run_mode": "retry",
+          "started": "2026-11-28T17:31:08.238674+00:00",
+          "ended": "2026-11-28T17:31:27.735572+00:00",
+          "item_status": "verified",
+          "decision": "include",
+          "priority": "high",
+          "origin": "retry",
+          "rules": {
+            "R1.1": "satisfied",
+            "R1.2": "satisfied",
+            "X1": "not_triggered"
+          },
+          "rule_reasons": {
+            "R1.1": "Study works on 25 real pull requests in ten open-source projects; claims cite PR-level evaluation evidence.",
+            "R1.2": "External checker findings drive agent repairs; Copilot code review generates comments, but the agent workflow targets actionable located findings.",
+            "X1": "Paper is about repair from review/checker findings, not pure vulnerability detection; no exclusion evidence."
+          },
+          "relevance": {
+            "rq1": "supported"
+          },
+          "relevance_reasons": {
+            "rq1": "Reports acceptance/repair and false-positive proxy plus open data script; compares LLM review (Copilot) on real PRs, though agent generates repairs rather than comments."
+          },
+          "depth": "fulltext",
+          "reading_verified": true,
+          "unresolved_gaps": [
+            "The abstract reports repair of planted rule violations, not generation of review comments judged actionable or accepted by developers; false-positive and acceptance rates are unreported, and full per-run data is restricted."
+          ],
+          "evidence_status": "partial",
+          "facts": {
+            "total": 8,
+            "decision_basis": 5
+          },
+          "requests": 6,
+          "cost": "0.0084300",
+          "request_errors": 0,
+          "corrections": [],
+          "facts_reused": [],
+          "parse": {
+            "started": 1,
+            "ok": 1,
+            "error": 0,
+            "cancelled": 0,
+            "pages": 16,
+            "last_error": null,
+            "sha256": "3b033f6568c74a8d53719b71860da2ffb1a7e535c003ea9aab18d6da5c7d93a8",
+            "bytes": 142412
+          },
+          "posture": {
+            "mode": "retry",
+            "fresh": 1,
+            "reused": 0,
+            "new_base": 0,
+            "new_expanded": 0,
+            "task_read": 0,
+            "pending": 0
+          }
+        },
+        "86580aceb42b4c39a9466bc065da4936": {
+          "run": "86580aceb42b4c39a9466bc065da4936",
+          "version": "2611.29162v2",
+          "title": "Fixed or Deleted? External Feedback Lets Cheaper AI Coding Agents Repair Rule Violations",
+          "run_status": "completed",
+          "run_mode": "retry",
+          "started": "2026-11-28T17:31:32.996674+00:00",
+          "ended": "2026-11-28T17:32:05.662588+00:00",
+          "item_status": "verified",
+          "decision": "review",
+          "priority": null,
+          "origin": "retry",
+          "rules": {
+            "R1.1": "satisfied",
+            "R1.2": "satisfied",
+            "X1": "unknown"
+          },
+          "rule_reasons": {
+            "R1.1": "25 real pull requests in ten open-source projects used as evaluation benchmark.",
+            "R1.2": "External checker reports rule-level findings with location and repair goal; agents repair them.",
+            "X1": "Study targets rule-violation repair via checker findings, not vulnerability detection alone."
+          },
+          "relevance": {
+            "rq1": "supported"
+          },
+          "relevance_reasons": {
+            "rq1": "LLM agents acting on checker/Copilot review findings on 25 real PRs; reports false-positive/deletion issues and releases data."
+          },
+          "depth": "fulltext",
+          "reading_verified": true,
+          "unresolved_gaps": [
+            "Pure vulnerability detection without review comments",
+            "Whether these agents generate review comments (as opposed to repairing externally reported violations) on real PRs, and their false-positive/acceptance rates, is not established; the comparison with Copilot review is confounded by differing instructions and sessions."
+          ],
+          "evidence_status": "partial",
+          "facts": {
+            "total": 8,
+            "decision_basis": 4
+          },
+          "requests": 9,
+          "cost": "0.0161826",
+          "request_errors": 2,
+          "corrections": [],
+          "facts_reused": [],
+          "parse": {
+            "started": 1,
+            "ok": 1,
+            "error": 0,
+            "cancelled": 0,
+            "pages": 16,
+            "last_error": null,
+            "sha256": "3b033f6568c74a8d53719b71860da2ffb1a7e535c003ea9aab18d6da5c7d93a8",
+            "bytes": 142412
+          },
+          "posture": {
+            "mode": "retry",
+            "fresh": 1,
+            "reused": 0,
+            "new_base": 0,
+            "new_expanded": 0,
+            "task_read": 0,
+            "pending": 0
+          }
+        }
+      }
+    },
+    "fx-alphamath-abstract": {
+      "version": "2405.03553v1",
+      "runs": {
+        "9335e0d6533047a5b5b6a8a18b4daaf3": {
+          "run": "9335e0d6533047a5b5b6a8a18b4daaf3",
+          "version": "2405.03553v1",
+          "title": "AlphaMath Almost Zero: process Supervision without process",
+          "run_status": "completed",
+          "run_mode": "fixture",
+          "started": "2026-11-28 16:50:13",
+          "ended": "2026-11-28T16:50:19.173619+00:00",
+          "item_status": "verified",
+          "decision": "review",
+          "priority": null,
+          "origin": "fixture",
+          "rules": {
+            "R1.1": "unknown"
+          },
+          "rule_reasons": {
+            "R1.1": "Cited facts describe training a step-level value model but not inference-time beam selection ranking pooled successors."
+          },
+          "relevance": {
+            "rq1": "insufficient"
+          },
+          "relevance_reasons": {
+            "rq1": "Value model for inference is mentioned, but no evidence on how scores select intermediate candidates."
+          },
+          "depth": "abstract",
+          "reading_verified": false,
+          "unresolved_gaps": [
+            "For inference-time multi-step search, the method uses a learned step value to rank pooled successors and retain only the top beam at each intermediate expansion.",
+            "How do learned process or value scores select intermediate candidates in multi-step inference?",
+            "Abstract does not state whether the learned step value ranks pooled successors and retains a top beam at each intermediate inference-time expansion."
+          ],
+          "evidence_status": "partial",
+          "facts": {
+            "total": 3,
+            "decision_basis": 0
+          },
+          "requests": 2,
+          "cost": "0.0014151",
+          "request_errors": 0,
+          "corrections": [],
+          "facts_reused": [],
+          "parse": {
+            "started": 0,
+            "ok": 0,
+            "error": 0,
+            "cancelled": 0,
+            "pages": 0,
+            "last_error": null,
+            "sha256": null,
+            "bytes": null
+          },
+          "posture": null
+        }
+      }
+    },
+    "fx-alphamath-fulltext": {
+      "version": "2405.03553v1",
+      "runs": {
+        "efda62b772e541bba3a99d9658ebcba6": {
+          "run": "efda62b772e541bba3a99d9658ebcba6",
+          "version": "2405.03553v1",
+          "title": "AlphaMath Almost Zero: process Supervision without process",
+          "run_status": "completed",
+          "run_mode": "fixture",
+          "started": "2026-11-28 16:50:19",
+          "ended": "2026-11-28T16:51:05.656874+00:00",
+          "item_status": "verified",
+          "decision": "include",
+          "priority": "high",
+          "origin": "fixture",
+          "rules": {
+            "R1.1": "satisfied"
+          },
+          "rule_reasons": {
+            "R1.1": "Step-level beam search retains top-B1 candidates each intermediate step, with value model selecting the path."
+          },
+          "relevance": {
+            "rq1": "supported"
+          },
+          "relevance_reasons": {
+            "rq1": "Describes candidate generation (B1·B2 sampling) and next-beam selection via value model top-B1 retention."
+          },
+          "depth": "fulltext",
+          "reading_verified": true,
+          "unresolved_gaps": [
+            "Full text states top-B1 filtering per step and a learned step value model, but does not clearly state that the learned value ranks pooled successors to pick the beam at each expansion."
+          ],
+          "evidence_status": "partial",
+          "facts": {
+            "total": 8,
+            "decision_basis": 3
+          },
+          "requests": 11,
+          "cost": "0.0172263",
+          "request_errors": 1,
+          "corrections": [],
+          "facts_reused": [],
+          "parse": {
+            "started": 2,
+            "ok": 0,
+            "error": 0,
+            "cancelled": 0,
+            "pages": 0,
+            "last_error": null,
+            "sha256": null,
+            "bytes": null
+          },
+          "posture": null
+        }
+      }
+    },
+    "fx-masprm": {
+      "version": "2510.24803v1",
+      "runs": {
+        "efda62b772e541bba3a99d9658ebcba6": {
+          "run": "efda62b772e541bba3a99d9658ebcba6",
+          "version": "2510.24803v1",
+          "title": "MASPRM: Multi-Agent System Process Reward Model",
+          "run_status": "completed",
+          "run_mode": "fixture",
+          "started": "2026-11-28 16:50:19",
+          "ended": "2026-11-28T16:51:05.656874+00:00",
+          "item_status": "verified",
+          "decision": "include",
+          "priority": "high",
+          "origin": "seed",
+          "rules": {
+            "R1.1": "satisfied"
+          },
+          "rule_reasons": {
+            "R1.1": "SBS algorithm and text pool all successors and retain top-B1 by learned value score V_phi at each expansion."
+          },
+          "relevance": {
+            "rq1": "supported"
+          },
+          "relevance_reasons": {
+            "rq1": "Algorithm 3 details learned value scoring and top-beam selection across pooled successors at inference."
+          },
+          "depth": "fulltext",
+          "reading_verified": true,
+          "unresolved_gaps": [
+            "Full text states pooled successors ranked by a scorer and top-B1 retention, but does not establish that a learned step value (versus policy likelihood) is the scorer controlling intermediate beam selection in reported experiments."
+          ],
+          "evidence_status": "partial",
+          "facts": {
+            "total": 8,
+            "decision_basis": 3
+          },
+          "requests": 11,
+          "cost": "0.0172263",
+          "request_errors": 1,
+          "corrections": [],
+          "facts_reused": [],
+          "parse": {
+            "started": 2,
+            "ok": 0,
+            "error": 0,
+            "cancelled": 0,
+            "pages": 0,
+            "last_error": null,
+            "sha256": null,
+            "bytes": null
+          },
+          "posture": null
+        }
+      }
+    },
+    "ho-math-shepherd-abstract": {
+      "version": "2312.08935v1",
+      "runs": {
+        "65668b3e8c2d4d28a152d42f3b903d60": {
+          "run": "65668b3e8c2d4d28a152d42f3b903d60",
+          "version": "2312.08935v1",
+          "title": "Math-Shepherd: A Label-Free Step-by-Step Verifier for LLMs in Mathematical Reasoning",
+          "run_status": "completed",
+          "run_mode": "fixture",
+          "started": "2026-11-27 23:36:31",
+          "ended": "2026-11-27T23:36:57.215234+00:00",
+          "item_status": "verified",
+          "decision": "review",
+          "priority": null,
+          "origin": "fixture",
+          "rules": {
+            "R1.1": "unknown"
+          },
+          "rule_reasons": {
+            "R1.1": "Evidence says per-step reward scores and guidance exist, but does not state scores select/prune intermediate steps during inference search."
+          },
+          "relevance": {
+            "rq1": "insufficient"
+          },
+          "relevance_reasons": {
+            "rq1": "Process-level step scoring is described, but inference-time use for selecting or pruning intermediate steps is not explicitly stated."
+          },
+          "depth": "abstract",
+          "reading_verified": false,
+          "unresolved_gaps": [
+            "A process-level score, including a value estimate or prompted step evaluation, is used to select or prune intermediate candidate actions or reasoning steps during inference. Scoring only completed solutions or use limited to training does not satisfy this requirement.",
+            "过程评分是否实际参与多步动作选择？",
+            "Abstract does not specify whether step reward scores drive inference-time search over intermediate candidate steps versus training or final-answer verification."
+          ],
+          "evidence_status": "partial",
+          "facts": {
+            "total": 4,
+            "decision_basis": 0
+          },
+          "requests": 10,
+          "cost": "0.0078057",
+          "request_errors": 0,
+          "corrections": [],
+          "facts_reused": [],
+          "parse": {
+            "started": 0,
+            "ok": 0,
+            "error": 0,
+            "cancelled": 0,
+            "pages": 0,
+            "last_error": null,
+            "sha256": null,
+            "bytes": null
+          },
+          "posture": null
+        }
+      }
+    },
+    "ho-math-shepherd-fulltext": {
+      "version": "2312.08935v1",
+      "runs": {
+        "cbe1c07924714d4dad06c80342671988": {
+          "run": "cbe1c07924714d4dad06c80342671988",
+          "version": "2312.08935v1",
+          "title": "Math-Shepherd: A Label-Free Step-by-Step Verifier for LLMs in Mathematical Reasoning",
+          "run_status": "completed",
+          "run_mode": "fixture",
+          "started": "2026-11-27 23:36:57",
+          "ended": "2026-11-27T23:38:25.001622+00:00",
+          "item_status": "verified",
+          "decision": "review",
+          "priority": null,
+          "origin": "fixture",
+          "rules": {
+            "R1.1": "unknown"
+          },
+          "rule_reasons": {
+            "R1.1": "Scores select among complete solutions via best-of-N/min-step aggregation; no inference-time pruning of intermediate steps is reported."
+          },
+          "relevance": {
+            "rq1": "insufficient"
+          },
+          "relevance_reasons": {
+            "rq1": "PRM is used post-hoc to rank full solutions, not to guide or prune intermediate steps during inference."
+          },
+          "depth": "fulltext",
+          "reading_verified": true,
+          "unresolved_gaps": [
+            "A process-level score, including a value estimate or prompted step evaluation, is used to select or prune intermediate candidate actions or reasoning steps during inference. Scoring only completed solutions or use limited to training does not satisfy this requirement.",
+            "过程评分是否实际参与多步动作选择？",
+            "The paper uses step scores for best-of-N selection over complete solutions; it does not show inference-time selection or pruning of intermediate candidate steps during reasoning, so rq1 remains unresolved."
+          ],
+          "evidence_status": "partial",
+          "facts": {
+            "total": 6,
+            "decision_basis": 0
+          },
+          "requests": 27,
+          "cost": "0.0445266",
+          "request_errors": 0,
+          "corrections": [],
+          "facts_reused": [],
+          "parse": {
+            "started": 5,
+            "ok": 0,
+            "error": 0,
+            "cancelled": 0,
+            "pages": 0,
+            "last_error": null,
+            "sha256": null,
+            "bytes": null
+          },
+          "posture": null
+        }
+      }
+    },
+    "ho-2408-abstract": {
+      "version": "2408.03314v1",
+      "runs": {
+        "65668b3e8c2d4d28a152d42f3b903d60": {
+          "run": "65668b3e8c2d4d28a152d42f3b903d60",
+          "version": "2408.03314v1",
+          "title": "Scaling LLM Test-Time Compute Optimally can be More Effective than Scaling Model Parameters",
+          "run_status": "completed",
+          "run_mode": "fixture",
+          "started": "2026-11-27 23:36:31",
+          "ended": "2026-11-27T23:36:57.215234+00:00",
+          "item_status": "verified",
+          "decision": "review",
+          "priority": null,
+          "origin": "fixture",
+          "rules": {
+            "R1.1": "unknown"
+          },
+          "rule_reasons": {
+            "R1.1": "Abstract mentions process-based verifier reward models in search but does not state scores select/prune intermediate steps at inference."
+          },
+          "relevance": {
+            "rq1": "insufficient"
+          },
+          "relevance_reasons": {
+            "rq1": "Process-based search mentioned but no explicit inference-time step selection/pruning detail in evidence."
+          },
+          "depth": "abstract",
+          "reading_verified": false,
+          "unresolved_gaps": [
+            "A process-level score, including a value estimate or prompted step evaluation, is used to select or prune intermediate candidate actions or reasoning steps during inference. Scoring only completed solutions or use limited to training does not satisfy this requirement.",
+            "过程评分是否实际参与多步动作选择？",
+            "Abstract does not detail how process-based verifier scores are applied to select or prune intermediate steps versus scoring completed answers."
+          ],
+          "evidence_status": "partial",
+          "facts": {
+            "total": 4,
+            "decision_basis": 0
+          },
+          "requests": 10,
+          "cost": "0.0078057",
+          "request_errors": 0,
+          "corrections": [],
+          "facts_reused": [],
+          "parse": {
+            "started": 0,
+            "ok": 0,
+            "error": 0,
+            "cancelled": 0,
+            "pages": 0,
+            "last_error": null,
+            "sha256": null,
+            "bytes": null
+          },
+          "posture": null
+        }
+      }
+    },
+    "ho-2408-fulltext": {
+      "version": "2408.03314v1",
+      "runs": {
+        "cbe1c07924714d4dad06c80342671988": {
+          "run": "cbe1c07924714d4dad06c80342671988",
+          "version": "2408.03314v1",
+          "title": "Scaling LLM Test-Time Compute Optimally can be More Effective than Scaling Model Parameters",
+          "run_status": "completed",
+          "run_mode": "fixture",
+          "started": "2026-11-27 23:36:57",
+          "ended": "2026-11-27T23:38:25.001622+00:00",
+          "item_status": "verified",
+          "decision": "include",
+          "priority": "high",
+          "origin": "fixture",
+          "rules": {
+            "R1.1": "satisfied"
+          },
+          "rule_reasons": {
+            "R1.1": "PRM per-step scores select/prune intermediate steps during inference via beam and lookahead search (per-step predictions, step selection)."
+          },
+          "relevance": {
+            "rq1": "supported"
+          },
+          "relevance_reasons": {
+            "rq1": "Explicitly describes PRM-based beam/lookahead search using per-step predictions to select intermediate steps at inference."
+          },
+          "depth": "fulltext",
+          "reading_verified": true,
+          "unresolved_gaps": [
+            "Full text does not clarify how prompt-adaptive allocation and two-fold strategy selection interact with step-level PRM scores in beam and lookahead search; pruning rules and step budget are not fully specified."
+          ],
+          "evidence_status": "partial",
+          "facts": {
+            "total": 8,
+            "decision_basis": 4
+          },
+          "requests": 27,
+          "cost": "0.0445266",
+          "request_errors": 0,
+          "corrections": [],
+          "facts_reused": [],
+          "parse": {
+            "started": 5,
+            "ok": 0,
+            "error": 0,
+            "cancelled": 0,
+            "pages": 0,
+            "last_error": null,
+            "sha256": null,
+            "bytes": null
+          },
+          "posture": null
+        }
+      }
+    },
+    "ho-tot-fulltext": {
+      "version": "2305.10601v1",
+      "runs": {
+        "cbe1c07924714d4dad06c80342671988": {
+          "run": "cbe1c07924714d4dad06c80342671988",
+          "version": "2305.10601v1",
+          "title": "Tree of Thoughts: Deliberate Problem Solving with Large Language Models",
+          "run_status": "completed",
+          "run_mode": "fixture",
+          "started": "2026-11-27 23:36:57",
+          "ended": "2026-11-27T23:38:25.001622+00:00",
+          "item_status": "verified",
+          "decision": "include",
+          "priority": "high",
+          "origin": "fixture",
+          "rules": {
+            "R1.1": "satisfied"
+          },
+          "rule_reasons": {
+            "R1.1": "Evidence shows process-level evaluator scores (state valuations, votes) used to select/prune intermediate thoughts during inference search (e.g., ToT-DFS pruning, BFS keeping b promising states)."
+          },
+          "relevance": {
+            "rq1": "supported"
+          },
+          "relevance_reasons": {
+            "rq1": "Paper explicitly describes process-level scoring used to select or prune intermediate reasoning steps during inference (ToT search algorithms)."
+          },
+          "depth": "fulltext",
+          "reading_verified": true,
+          "unresolved_gaps": [
+            "Decisive uncertainty: the abstract and text describe evaluator scoring and thresholds, but do not quantify how much pruning/order decisions drive gains versus generating more candidates; ToT-without-pruning ablations are not reported here."
+          ],
+          "evidence_status": "partial",
+          "facts": {
+            "total": 8,
+            "decision_basis": 6
+          },
+          "requests": 27,
+          "cost": "0.0445266",
+          "request_errors": 0,
+          "corrections": [],
+          "facts_reused": [],
+          "parse": {
+            "started": 5,
+            "ok": 0,
+            "error": 0,
+            "cancelled": 0,
+            "pages": 0,
+            "last_error": null,
+            "sha256": null,
+            "bytes": null
+          },
+          "posture": null
+        }
+      }
+    },
+    "ho-2406-fulltext": {
+      "version": "2406.03816v1",
+      "runs": {
+        "cbe1c07924714d4dad06c80342671988": {
+          "run": "cbe1c07924714d4dad06c80342671988",
+          "version": "2406.03816v1",
+          "title": "ReST-MCTS*: LLM Self-Training via Process Reward Guided Tree Search",
+          "run_status": "completed",
+          "run_mode": "fixture",
+          "started": "2026-11-27 23:36:57",
+          "ended": "2026-11-27T23:38:25.001622+00:00",
+          "item_status": "verified",
+          "decision": "include",
+          "priority": "high",
+          "origin": "fixture",
+          "rules": {
+            "R1.1": "satisfied"
+          },
+          "rule_reasons": {
+            "R1.1": "PRM quality/value estimates guide MCTS* inference-time node selection and rollout evaluation."
+          },
+          "relevance": {
+            "rq1": "supported"
+          },
+          "relevance_reasons": {
+            "rq1": "Process value estimates used for inference-time MCTS selection and pruning of intermediate steps."
+          },
+          "depth": "fulltext",
+          "reading_verified": true,
+          "unresolved_gaps": [
+            "Evidence indicates inference-time value-guided node selection and pruning-like rollout in MCTS*, but the abstract/flattened excerpts do not fully resolve how decisive pruning is versus training use; full-text search-selection details remain uncertain."
+          ],
+          "evidence_status": "partial",
+          "facts": {
+            "total": 8,
+            "decision_basis": 4
+          },
+          "requests": 27,
+          "cost": "0.0445266",
+          "request_errors": 0,
+          "corrections": [],
+          "facts_reused": [],
+          "parse": {
+            "started": 5,
+            "ok": 0,
+            "error": 0,
+            "cancelled": 0,
+            "pages": 0,
+            "last_error": null,
+            "sha256": null,
+            "bytes": null
+          },
+          "posture": null
+        }
+      }
+    }
+  },
+  "depth_history": {
+    "s1-reskv": [
+      {
+        "run": "1ac4ff70eeed4d9487d586cab73d3e0a",
+        "started": "2026-11-28T16:38:38.924104+00:00",
+        "run_status": "completed",
+        "item_status": "verified",
+        "level": "fulltext",
+        "decision": "include"
+      },
+      {
+        "run": "134e9caa275f4f3c928f45b5b9a4963d",
+        "started": "2026-11-28T16:44:34.976365+00:00",
+        "run_status": "completed",
+        "item_status": "verified",
+        "level": "fulltext",
+        "decision": "include"
+      }
+    ],
+    "s1-sparda": [
+      {
+        "run": "1ac4ff70eeed4d9487d586cab73d3e0a",
+        "started": "2026-11-28T16:38:38.924104+00:00",
+        "run_status": "completed",
+        "item_status": "verified",
+        "level": "fulltext",
+        "decision": "include"
+      }
+    ],
+    "s1-loomkv": [
+      {
+        "run": "1ac4ff70eeed4d9487d586cab73d3e0a",
+        "started": "2026-11-28T16:38:38.924104+00:00",
+        "run_status": "completed",
+        "item_status": "verified",
+        "level": "fulltext",
+        "decision": "include"
+      },
+      {
+        "run": "17cabc08f0a445899cdbf535f25e7158",
+        "started": "2026-11-28T17:27:34.845816+00:00",
+        "run_status": "completed",
+        "item_status": "verified",
+        "level": "fulltext",
+        "decision": "include"
+      },
+      {
+        "run": "a4ca5c88afae4f43b82681d330ea6ce5",
+        "started": "2026-11-28T17:28:26.249038+00:00",
+        "run_status": "completed",
+        "item_status": "verified",
+        "level": "fulltext",
+        "decision": "include"
+      }
+    ],
+    "s2-intentminer-fulltext": [
+      {
+        "run": "670960fecd0a4893a5f5e07c2778296a",
+        "started": "2026-11-28T16:42:27.270415+00:00",
+        "run_status": "partial",
+        "item_status": "verified",
+        "level": "fulltext",
+        "decision": "include"
+      },
+      {
+        "run": "6be09e7e9e4c42a6a0081bce99878483",
+        "started": "2026-11-28T16:51:19.601354+00:00",
+        "run_status": "partial",
+        "item_status": "verified",
+        "level": "abstract",
+        "decision": "include"
+      },
+      {
+        "run": "a0f280524fd34888960e6431f424d8ba",
+        "started": "2026-11-28T17:29:21.618858+00:00",
+        "run_status": "completed",
+        "item_status": "verified",
+        "level": "fulltext",
+        "decision": "review"
+      },
+      {
+        "run": "64fa85deada04b88ae1d4b7d19ea0906",
+        "started": "2026-11-28T17:29:41.998875+00:00",
+        "run_status": "completed",
+        "item_status": "verified",
+        "level": "fulltext",
+        "decision": "include"
+      }
+    ],
+    "s2-intentminer-abstract": [
+      {
+        "run": "670960fecd0a4893a5f5e07c2778296a",
+        "started": "2026-11-28T16:42:27.270415+00:00",
+        "run_status": "partial",
+        "item_status": "verified",
+        "level": "fulltext",
+        "decision": "include"
+      },
+      {
+        "run": "6be09e7e9e4c42a6a0081bce99878483",
+        "started": "2026-11-28T16:51:19.601354+00:00",
+        "run_status": "partial",
+        "item_status": "verified",
+        "level": "abstract",
+        "decision": "include"
+      },
+      {
+        "run": "a0f280524fd34888960e6431f424d8ba",
+        "started": "2026-11-28T17:29:21.618858+00:00",
+        "run_status": "completed",
+        "item_status": "verified",
+        "level": "fulltext",
+        "decision": "review"
+      },
+      {
+        "run": "64fa85deada04b88ae1d4b7d19ea0906",
+        "started": "2026-11-28T17:29:41.998875+00:00",
+        "run_status": "completed",
+        "item_status": "verified",
+        "level": "fulltext",
+        "decision": "include"
+      }
+    ],
+    "s2-ludius": [
+      {
+        "run": "670960fecd0a4893a5f5e07c2778296a",
+        "started": "2026-11-28T16:42:27.270415+00:00",
+        "run_status": "partial",
+        "item_status": "verified",
+        "level": "abstract",
+        "decision": "include"
+      },
+      {
+        "run": "de241e0567494e5a87fb39318afe952d",
+        "started": "2026-11-28T17:30:17.076124+00:00",
+        "run_status": "completed",
+        "item_status": "verified",
+        "level": "abstract",
+        "decision": "include"
+      }
+    ],
+    "s2-unstable-drone": [
+      {
+        "run": "670960fecd0a4893a5f5e07c2778296a",
+        "started": "2026-11-28T16:42:27.270415+00:00",
+        "run_status": "partial",
+        "item_status": "verified",
+        "level": "abstract",
+        "decision": "review"
+      }
+    ],
+    "s2-smartlens": [
+      {
+        "run": "670960fecd0a4893a5f5e07c2778296a",
+        "started": "2026-11-28T16:42:27.270415+00:00",
+        "run_status": "partial",
+        "item_status": "verified",
+        "level": "abstract",
+        "decision": "review"
+      }
+    ],
+    "s2-ml-tool-bench": [
+      {
+        "run": "6be09e7e9e4c42a6a0081bce99878483",
+        "started": "2026-11-28T16:51:19.601354+00:00",
+        "run_status": "partial",
+        "item_status": "verified",
+        "level": "fulltext",
+        "decision": "include"
+      }
+    ],
+    "s2-revela": [
+      {
+        "run": "6be09e7e9e4c42a6a0081bce99878483",
+        "started": "2026-11-28T16:51:19.601354+00:00",
+        "run_status": "partial",
+        "item_status": "verified",
+        "level": "abstract",
+        "decision": "review"
+      }
+    ],
+    "s2-eats": [
+      {
+        "run": "6be09e7e9e4c42a6a0081bce99878483",
+        "started": "2026-11-28T16:51:19.601354+00:00",
+        "run_status": "partial",
+        "item_status": "error",
+        "level": null,
+        "decision": null
+      }
+    ],
+    "s2-looking-not-picking": [
+      {
+        "run": "135f9af5c85a42799c60c9943ca01984",
+        "started": "2026-11-28T17:32:11.284434+00:00",
+        "run_status": "partial",
+        "item_status": "error",
+        "level": null,
+        "decision": null
+      }
+    ],
+    "s3-fixed-or-deleted": [
+      {
+        "run": "7ae238a2ad9a4c25a741ebc6c466ca68",
+        "started": "2026-11-28T16:46:24.225877+00:00",
+        "run_status": "partial",
+        "item_status": "verified",
+        "level": "abstract",
+        "decision": "include"
+      },
+      {
+        "run": "3459994e79a74fcdacae9678710e7a71",
+        "started": "2026-11-28T17:31:08.238674+00:00",
+        "run_status": "completed",
+        "item_status": "verified",
+        "level": "fulltext",
+        "decision": "include"
+      },
+      {
+        "run": "86580aceb42b4c39a9466bc065da4936",
+        "started": "2026-11-28T17:31:32.996674+00:00",
+        "run_status": "completed",
+        "item_status": "verified",
+        "level": "fulltext",
+        "decision": "review"
+      }
+    ],
+    "fx-alphamath-abstract": [
+      {
+        "run": "9335e0d6533047a5b5b6a8a18b4daaf3",
+        "started": "2026-11-28 16:50:13",
+        "run_status": "completed",
+        "item_status": "verified",
+        "level": "abstract",
+        "decision": "review"
+      }
+    ],
+    "fx-alphamath-fulltext": [
+      {
+        "run": "efda62b772e541bba3a99d9658ebcba6",
+        "started": "2026-11-28 16:50:19",
+        "run_status": "completed",
+        "item_status": "verified",
+        "level": "fulltext",
+        "decision": "include"
+      }
+    ],
+    "fx-masprm": [
+      {
+        "run": "efda62b772e541bba3a99d9658ebcba6",
+        "started": "2026-11-28 16:50:19",
+        "run_status": "completed",
+        "item_status": "verified",
+        "level": "fulltext",
+        "decision": "include"
+      }
+    ],
+    "ho-math-shepherd-abstract": [
+      {
+        "run": "65668b3e8c2d4d28a152d42f3b903d60",
+        "started": "2026-11-27 23:36:31",
+        "run_status": "completed",
+        "item_status": "verified",
+        "level": "abstract",
+        "decision": "review"
+      }
+    ],
+    "ho-math-shepherd-fulltext": [
+      {
+        "run": "cbe1c07924714d4dad06c80342671988",
+        "started": "2026-11-27 23:36:57",
+        "run_status": "completed",
+        "item_status": "verified",
+        "level": "fulltext",
+        "decision": "review"
+      }
+    ],
+    "ho-2408-abstract": [
+      {
+        "run": "65668b3e8c2d4d28a152d42f3b903d60",
+        "started": "2026-11-27 23:36:31",
+        "run_status": "completed",
+        "item_status": "verified",
+        "level": "abstract",
+        "decision": "review"
+      }
+    ],
+    "ho-2408-fulltext": [
+      {
+        "run": "cbe1c07924714d4dad06c80342671988",
+        "started": "2026-11-27 23:36:57",
+        "run_status": "completed",
+        "item_status": "verified",
+        "level": "fulltext",
+        "decision": "include"
+      }
+    ],
+    "ho-tot-fulltext": [
+      {
+        "run": "cbe1c07924714d4dad06c80342671988",
+        "started": "2026-11-27 23:36:57",
+        "run_status": "completed",
+        "item_status": "verified",
+        "level": "fulltext",
+        "decision": "include"
+      }
+    ],
+    "ho-2406-fulltext": [
+      {
+        "run": "cbe1c07924714d4dad06c80342671988",
+        "started": "2026-11-27 23:36:57",
+        "run_status": "completed",
+        "item_status": "verified",
+        "level": "fulltext",
+        "decision": "include"
+      }
+    ]
+  },
+  "depth_regressions": [
+    {
+      "case_id": "s2-intentminer-fulltext",
+      "version": "2512.14166v3",
+      "topic_id": "a2334632667b49038a7b101da8fc1671",
+      "fulltext_run": "670960fecd0a4893a5f5e07c2778296a",
+      "fulltext_started": "2026-11-28T16:42:27.270415+00:00",
+      "abstract_run": "6be09e7e9e4c42a6a0081bce99878483",
+      "abstract_started": "2026-11-28T16:51:19.601354+00:00",
+      "decision_before": "include",
+      "decision_after": "include",
+      "recovered": true,
+      "current_level": "fulltext"
+    }
+  ],
+  "quiet_runs": [
+    {
+      "run": "134e9caa275f4f3c928f45b5b9a4963d",
+      "db": "acceptance",
+      "status": "completed",
+      "started": "2026-11-28T16:44:34.976365+00:00",
+      "requests": 11,
+      "cost": "0.0188337",
+      "errors": 0,
+      "corrections": 7,
+      "fulltext_rereads": 1,
+      "posture": null,
+      "meets_target": false
+    },
+    {
+      "run": "6be09e7e9e4c42a6a0081bce99878483",
+      "db": "acceptance",
+      "status": "partial",
+      "started": "2026-11-28T16:51:19.601354+00:00",
+      "requests": 17,
+      "cost": "0.0347400",
+      "errors": 3,
+      "corrections": 10,
+      "fulltext_rereads": 1,
+      "posture": null,
+      "meets_target": false
+    }
+  ],
+  "instrumentation": {
+    "acceptance": {
+      "raw_available": true,
+      "responses": {
+        "malformed/schema": 7,
+        "ok/none": 49
+      },
+      "events": {
+        "parse_pdf/ok": 6,
+        "parse_pdf/started": 12,
+        "schema_rejected/none": 17,
+        "schema_retry/none": 13,
+        "transport_retry/none": 4
+      }
+    },
+    "fixture": {
+      "raw_available": true,
+      "responses": {},
+      "events": {
+        "parse_pdf/started": 2,
+        "schema_rejected/none": 1,
+        "schema_retry/none": 1
+      }
+    },
+    "holdout": {
+      "raw_available": true,
+      "responses": {},
+      "events": {
+        "parse_pdf/started": 5
+      }
+    }
+  },
+  "raw_available": {
+    "acceptance": true,
+    "fixture": true,
+    "holdout": true
+  }
+}

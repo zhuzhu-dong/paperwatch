@@ -1,0 +1,250 @@
+{
+  "document": "abf5812d701445b38ebd95c61531f616",
+  "runs": [
+    {
+      "attempt": 1,
+      "run": "9b1a4623a7d6407398ffe94e5ddf5497",
+      "status": "completed",
+      "error": null,
+      "requests": 5,
+      "cost": "0.0085623",
+      "coverage": {
+        "pages_total": 14,
+        "pages_analyzed": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14
+        ],
+        "chunks": 5,
+        "chunks_ok": 5,
+        "failed_chunks": [],
+        "parse_failed_pages": [],
+        "text_capped": false,
+        "uncovered_pages": []
+      },
+      "scope": "已分析第 1–14 页；总页数 14。",
+      "accounting": {
+        "requests": 5,
+        "reserved": "0.0319188",
+        "charged": "0.0085623",
+        "actual": "0.0085623",
+        "estimated": "0E-7",
+        "unused": "0.0233565",
+        "unknown": "0",
+        "by_status": {
+          "ok": 5
+        },
+        "by_basis": {
+          "actual": 5
+        }
+      }
+    },
+    {
+      "attempt": 2,
+      "run": "e138e46bf302410c8623ab8db19fd5ec",
+      "status": "completed",
+      "error": null,
+      "requests": 5,
+      "cost": "0.0090459",
+      "coverage": {
+        "pages_total": 14,
+        "pages_analyzed": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14
+        ],
+        "chunks": 5,
+        "chunks_ok": 5,
+        "failed_chunks": [],
+        "parse_failed_pages": [],
+        "text_capped": false,
+        "uncovered_pages": []
+      },
+      "scope": "已分析第 1–14 页；总页数 14。",
+      "accounting": {
+        "requests": 5,
+        "reserved": "0.0319188",
+        "charged": "0.0090459",
+        "actual": "0.0090459",
+        "estimated": "0E-7",
+        "unused": "0.0228729",
+        "unknown": "0",
+        "by_status": {
+          "ok": 5
+        },
+        "by_basis": {
+          "actual": 5
+        }
+      }
+    },
+    {
+      "attempt": 3,
+      "run": "3ef5499cdf854ea2be95fbf923e4217b",
+      "status": "completed",
+      "error": null,
+      "requests": 5,
+      "cost": "0.0089259",
+      "coverage": {
+        "pages_total": 14,
+        "pages_analyzed": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14
+        ],
+        "chunks": 5,
+        "chunks_ok": 5,
+        "failed_chunks": [],
+        "parse_failed_pages": [],
+        "text_capped": false,
+        "uncovered_pages": []
+      },
+      "scope": "已分析第 1–14 页；总页数 14。",
+      "accounting": {
+        "requests": 5,
+        "reserved": "0.0319188",
+        "charged": "0.0089259",
+        "actual": "0.0089259",
+        "estimated": "0E-7",
+        "unused": "0.0229929",
+        "unknown": "0",
+        "by_status": {
+          "ok": 5
+        },
+        "by_basis": {
+          "actual": 5
+        }
+      }
+    },
+    {
+      "attempt": 4,
+      "run": "498da74276314b68a9626cfdf89b49fb",
+      "status": "completed",
+      "error": null,
+      "requests": 5,
+      "cost": "0.0087591",
+      "coverage": {
+        "pages_total": 14,
+        "pages_analyzed": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14
+        ],
+        "chunks": 5,
+        "chunks_ok": 5,
+        "failed_chunks": [],
+        "parse_failed_pages": [],
+        "text_capped": false,
+        "uncovered_pages": []
+      },
+      "scope": "已分析第 1–14 页；总页数 14。",
+      "accounting": {
+        "requests": 5,
+        "reserved": "0.0319188",
+        "charged": "0.0087591",
+        "actual": "0.0087591",
+        "estimated": "0E-7",
+        "unused": "0.0231597",
+        "unknown": "0",
+        "by_status": {
+          "ok": 5
+        },
+        "by_basis": {
+          "actual": 5
+        }
+      }
+    },
+    {
+      "attempt": 5,
+      "run": "328b32711c3e4343a64943159879c6dc",
+      "status": "completed",
+      "error": null,
+      "requests": 5,
+      "cost": "0.0088707",
+      "coverage": {
+        "pages_total": 14,
+        "pages_analyzed": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14
+        ],
+        "chunks": 5,
+        "chunks_ok": 5,
+        "failed_chunks": [],
+        "parse_failed_pages": [],
+        "text_capped": false,
+        "uncovered_pages": []
+      },
+      "scope": "已分析第 1–14 页；总页数 14。",
+      "accounting": {
+        "requests": 5,
+        "reserved": "0.0319188",
+        "charged": "0.0088707",
+        "actual": "0.0088707",
+        "estimated": "0E-7",
+        "unused": "0.0230481",
+        "unknown": "0",
+        "by_status": {
+          "ok": 5
+        },
+        "by_basis": {
+          "actual": 5
+        }
+      }
+    }
+  ]
+}

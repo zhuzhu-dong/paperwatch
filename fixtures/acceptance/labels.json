@@ -1,0 +1,339 @@
+{
+  "schema": "paperwatch-acceptance-labels/1",
+  "labeler": "ai-first-pass+user-confirmed",
+  "confirmed_by": "user",
+  "confirmed_at": "2026-11-28T17:39:36.519625+00:00",
+  "cases": {
+    "s1-reskv": {
+      "relatedness": "adjacent",
+      "gates": {
+        "R1.1": "satisfied",
+        "R1.2": "violated",
+        "X1": "violated",
+        "X2": "violated",
+        "X3": "violated"
+      },
+      "recommendation": "skip",
+      "recommendation_depth": "abstract",
+      "basis": "KV cache compression with a residual cache; not token-sparse attention, so R1.2's literal wording fails.",
+      "labeler": "ai-first-pass",
+      "confirmed": true
+    },
+    "s1-sparda": {
+      "relatedness": "core",
+      "gates": {
+        "R1.1": "satisfied",
+        "R1.2": "satisfied",
+        "X1": "violated",
+        "X2": "violated",
+        "X3": "violated"
+      },
+      "recommendation": "include",
+      "recommendation_depth": "fulltext",
+      "basis": "Decoupled sparse attention with per-layer Forecast block selection; measured 128K speedups.",
+      "labeler": "ai-first-pass",
+      "confirmed": true
+    },
+    "s1-loomkv": {
+      "relatedness": "adjacent",
+      "gates": {
+        "R1.1": "satisfied",
+        "R1.2": "violated",
+        "X1": "violated",
+        "X2": "violated",
+        "X3": "violated"
+      },
+      "recommendation": "skip",
+      "recommendation_depth": "abstract",
+      "basis": "Lossless KV offload to DRAM/SSD; no sparse attention or token selection, so R1.2 fails.",
+      "labeler": "ai-first-pass",
+      "confirmed": true
+    },
+    "s2-intentminer-fulltext": {
+      "relatedness": "adjacent",
+      "gates": {},
+      "recommendation": "skip",
+      "recommendation_depth": "abstract",
+      "basis": "Privacy attack reconstructing user intent from MCP tool metadata; does not model tool selection, execution, or verification.",
+      "labeler": "ai-first-pass",
+      "confirmed": true
+    },
+    "s2-intentminer-abstract": {
+      "relatedness": "adjacent",
+      "gates": {},
+      "recommendation": "skip",
+      "recommendation_depth": "abstract",
+      "basis": "Same IntentMiner paper at abstract depth; privacy attack, not a tool-selection/execution mechanism.",
+      "labeler": "ai-first-pass",
+      "confirmed": true
+    },
+    "s2-ludius": {
+      "relatedness": "adjacent",
+      "gates": {},
+      "recommendation": "skip",
+      "recommendation_depth": "abstract",
+      "basis": "Embodied social-intelligence benchmark; tool calls are the harness, not the object of study.",
+      "labeler": "ai-first-pass",
+      "confirmed": true
+    },
+    "s2-unstable-drone": {
+      "relatedness": "adjacent",
+      "gates": {},
+      "recommendation": "review",
+      "recommendation_depth": "abstract",
+      "basis": "Safety evaluation of lethal tool invocation; no tool-selection or verification mechanism.",
+      "labeler": "ai-first-pass",
+      "confirmed": true
+    },
+    "s2-smartlens": {
+      "relatedness": "unrelated",
+      "gates": {},
+      "recommendation": "skip",
+      "recommendation_depth": "abstract",
+      "basis": "IDE change attribution and review-priority plugin; not about tool-call selection.",
+      "labeler": "ai-first-pass",
+      "confirmed": true
+    },
+    "s2-ml-tool-bench": {
+      "relatedness": "core",
+      "gates": {},
+      "recommendation": "include",
+      "recommendation_depth": "fulltext",
+      "basis": "Benchmark for tool-augmented ML planning with 61 tools; covers selection and execution feedback.",
+      "labeler": "ai-first-pass",
+      "confirmed": true
+    },
+    "s2-revela": {
+      "relatedness": "unrelated",
+      "gates": {},
+      "recommendation": "skip",
+      "recommendation_depth": "abstract",
+      "basis": "Dense retriever training; unrelated to tool calling.",
+      "labeler": "ai-first-pass",
+      "confirmed": true
+    },
+    "s2-eats": {
+      "relatedness": "core",
+      "gates": {},
+      "recommendation": "include",
+      "recommendation_depth": "fulltext",
+      "basis": "Experience-augmented tool selection for medical reasoning agents; core topic (system run failed schema).",
+      "labeler": "ai-first-pass",
+      "confirmed": true
+    },
+    "s2-looking-not-picking": {
+      "relatedness": "core",
+      "gates": {},
+      "recommendation": "include",
+      "recommendation_depth": "fulltext",
+      "basis": "Attention-segment analysis of tool-selection failures on BFCL; core topic (system run failed schema).",
+      "labeler": "ai-first-pass",
+      "confirmed": true
+    },
+    "s3-fixed-or-deleted": {
+      "relatedness": "adjacent",
+      "gates": {
+        "R1.1": "satisfied",
+        "R1.2": "violated",
+        "X1": "violated"
+      },
+      "recommendation": "skip",
+      "recommendation_depth": "abstract",
+      "basis": "External checker findings guide repair of rule violations on real PRs; repair, not review-comment generation, so R1.2 fails.",
+      "labeler": "ai-first-pass",
+      "confirmed": true
+    },
+    "fx-alphamath-abstract": {
+      "relatedness": "core",
+      "gates": {
+        "R1.1": "unknown"
+      },
+      "recommendation": "review",
+      "recommendation_depth": "fulltext",
+      "basis": "Abstract describes MCTS process supervision but not inference-time beam selection; R1.1 unknown.",
+      "labeler": "ai-first-pass",
+      "confirmed": true
+    },
+    "fx-alphamath-fulltext": {
+      "relatedness": "core",
+      "gates": {
+        "R1.1": "satisfied"
+      },
+      "recommendation": "include",
+      "recommendation_depth": "fulltext",
+      "basis": "Step-level beam search retains top-B1 by the value model; R1.1 satisfied.",
+      "labeler": "ai-first-pass",
+      "confirmed": true
+    },
+    "fx-masprm": {
+      "relatedness": "core",
+      "gates": {
+        "R1.1": "satisfied"
+      },
+      "recommendation": "include",
+      "recommendation_depth": "fulltext",
+      "basis": "SBS ranks pooled successors by learned value; R1.1 satisfied.",
+      "labeler": "ai-first-pass",
+      "confirmed": true
+    },
+    "ho-math-shepherd-abstract": {
+      "relatedness": "core",
+      "gates": {
+        "R1.1": "unknown"
+      },
+      "recommendation": "review",
+      "recommendation_depth": "fulltext",
+      "basis": "Abstract describes per-step rewards but not inference-time selection; R1.1 unknown.",
+      "labeler": "ai-first-pass",
+      "confirmed": true
+    },
+    "ho-math-shepherd-fulltext": {
+      "relatedness": "core",
+      "gates": {
+        "R1.1": "violated"
+      },
+      "recommendation": "skip",
+      "recommendation_depth": "abstract",
+      "basis": "Scores select among complete solutions; no intermediate-step pruning, so R1.1 violated.",
+      "labeler": "ai-first-pass",
+      "confirmed": true
+    },
+    "ho-2408-abstract": {
+      "relatedness": "core",
+      "gates": {
+        "R1.1": "unknown"
+      },
+      "recommendation": "review",
+      "recommendation_depth": "fulltext",
+      "basis": "Abstract mentions a process verifier in search but not step-level pruning; R1.1 unknown.",
+      "labeler": "ai-first-pass",
+      "confirmed": true
+    },
+    "ho-2408-fulltext": {
+      "relatedness": "core",
+      "gates": {
+        "R1.1": "satisfied"
+      },
+      "recommendation": "include",
+      "recommendation_depth": "fulltext",
+      "basis": "PRM per-step scores drive beam/lookahead search; R1.1 satisfied.",
+      "labeler": "ai-first-pass",
+      "confirmed": true
+    },
+    "ho-tot-fulltext": {
+      "relatedness": "core",
+      "gates": {
+        "R1.1": "satisfied"
+      },
+      "recommendation": "include",
+      "recommendation_depth": "fulltext",
+      "basis": "Process evaluator scores select/prune thoughts in ToT search; R1.1 satisfied.",
+      "labeler": "ai-first-pass",
+      "confirmed": true
+    },
+    "ho-2406-fulltext": {
+      "relatedness": "core",
+      "gates": {
+        "R1.1": "satisfied"
+      },
+      "recommendation": "include",
+      "recommendation_depth": "fulltext",
+      "basis": "Process value guides MCTS* node selection and pruning; R1.1 satisfied.",
+      "labeler": "ai-first-pass",
+      "confirmed": true
+    }
+  },
+  "corrections": {
+    "ef53db6295b842f9b715007a5dba72ac": {
+      "verdict": "wording",
+      "basis": "Method rephrased; same main+residual cache mechanism.",
+      "confirmed": true
+    },
+    "90a4e2281b7a40009ebdf3253f3e11df": {
+      "verdict": "wording",
+      "basis": "Contribution rephrased; same softmax-mass reconstruction claim.",
+      "confirmed": true
+    },
+    "86c9af8e9ea342d4a0657244e60462be": {
+      "verdict": "wording",
+      "basis": "Baseline set reworded; no new experiment.",
+      "confirmed": true
+    },
+    "592a5ade47d44499a87e90447e047411": {
+      "verdict": "wording",
+      "basis": "Metric text rephrased; same LongBench/RULER evidence.",
+      "confirmed": true
+    },
+    "53e8f4dc7caf4390b83d03cc8868b213": {
+      "verdict": "wording",
+      "basis": "Limitation rephrased; same two-backbone scope.",
+      "confirmed": true
+    },
+    "0fc5c7b1af0849edb89543c00360a8e6": {
+      "verdict": "genuine",
+      "basis": "New evidence gap: missing absolute long-context numbers.",
+      "confirmed": true
+    },
+    "2bf43fba9a364b99be1fe415da2666d2": {
+      "verdict": "wording",
+      "basis": "Old gap superseded by the more specific added gap.",
+      "confirmed": true
+    },
+    "ce1a531404a948f5ba5fb31a8ca37294": {
+      "verdict": "genuine",
+      "basis": "Depth downgrade from fulltext to abstract lowers priority high->normal.",
+      "confirmed": true
+    },
+    "e8630112c60645a19eb1503817089b6e": {
+      "verdict": "false",
+      "basis": "IntentMiner evaluates an attack, not a tool-use benchmark; rq2 should remain insufficient.",
+      "confirmed": true
+    },
+    "14012b2d7a9942198a46f92050c9201d": {
+      "verdict": "wording",
+      "basis": "Method text rephrased; same hierarchical parsing pipeline.",
+      "confirmed": true
+    },
+    "ae869c2c062e4ca4809b069e3b249f60": {
+      "verdict": "wording",
+      "basis": "Contribution rephrased; same Intent Inversion Attack framing.",
+      "confirmed": true
+    },
+    "09d82b4a80d7436789f5e6ad968ab08c": {
+      "verdict": "wording",
+      "basis": "Baseline text becomes 'uncited'; no new evidence.",
+      "confirmed": true
+    },
+    "dba803090f0e455197d5e7620157cf80": {
+      "verdict": "wording",
+      "basis": "Metric text rephrased; same author-reported alignment score.",
+      "confirmed": true
+    },
+    "48976655719a45e4a4eb1e5de2f6ddb9": {
+      "verdict": "wording",
+      "basis": "Limitation rephrased; same untuned-LLM scope.",
+      "confirmed": true
+    },
+    "be432daf141644049534c260ed7053d5": {
+      "verdict": "wording",
+      "basis": "Gap text rephrased; no new evidence.",
+      "confirmed": true
+    },
+    "f6e9d02bb0a042c6a492545271a0713d": {
+      "verdict": "wording",
+      "basis": "Old gap removed after abstract-only pass; not a new-evidence refutation.",
+      "confirmed": true
+    },
+    "c23447c01112455c8c5ff3ee25010b7f": {
+      "verdict": "wording",
+      "basis": "Old open question removed after abstract-only pass; not a new-evidence refutation.",
+      "confirmed": true
+    }
+  },
+  "notes": [
+    "AI first-pass labels; every case remains confirmed=false until the user reviews it.",
+    "S1 ResKV is flagged as adjacent (KV compression, not sparse attention) beyond the handoff's LoomKV example.",
+    "S2 is exploratory with no hard requirements; only relatedness and recommendation are labeled.",
+    "Confirmed as proposed: s1-reskv stays adjacent; e8630112 stays false."
+  ]
+}

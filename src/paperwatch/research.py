@@ -5,14 +5,17 @@ from typing import TypedDict
 
 from langgraph.graph import END, START, StateGraph
 
+from . import contract, memory
 from .domain import (
     READING_FIELDS,
     READING_VERSION,
     Comparison,
     ComparisonCheck,
+    CounterCheck,
     Proposal,
     ReadingCard,
     RuleMatch,
+    ScopeMatch,
     Triage,
     Verification,
 )
@@ -30,6 +33,8 @@ def metadata(paper):
 
 def payload(topic, evidence):
     return {"mode": topic.mode, "questions": [q.model_dump() for q in topic.questions],
+            "scope": [item.model_dump() for item in
+                      (getattr(topic, "scope_contracts", None) or [])],
             "rules": topic.rules(), "exclusion_ids": [k for k in topic.rules() if k.startswith("X")],
             "evidence": [e.model_dump() for e in evidence]}
 
@@ -83,7 +88,9 @@ def abstract_card(proposal):
 
 
 async def triage(gateway, paper):
-    return await gateway.ask("triage", "Rank potential relevance. Use clear_negative only "
+    return await gateway.ask("triage", "Rank potential relevance. When a scope contract is "
+        "present, treat a paper whose central mechanism is an excluded neighbouring family as "
+        "clear_negative unless it also has a core mechanism. Use clear_negative only "
         "with explicit evidence. Set depth_needed when a specific full-text gap could change "
         "the outcome. State the gap with English terminology from the paper, list its "
         "configured gap_rq_ids, and suggest a short English search. Propose only atomic cited "
@@ -134,9 +141,56 @@ def validate(gateway, state, verification):
                 checked.append(match)
         return checked
 
+    contracts = bool(getattr(gateway.topic, "scope_contracts", []))
+    scope = list(verification.scope)
+    counter = list(verification.counter)
+    if contracts:
+        rq_ids = {q.rq_id for q in gateway.topic.questions}
+        scope_ids = [item.rq_id for item in scope]
+        counter_ids = [item.rq_id for item in counter]
+        for ids in (scope_ids, counter_ids):
+            if len(set(ids)) != len(ids) or not set(ids) <= rq_ids:
+                raise ToolError("Invalid scope or counter-check ID")
+        by_scope = {item.rq_id: item for item in scope}
+        by_counter = {item.rq_id: item for item in counter}
+        checked_scope, checked_counter = [], []
+        for question in gateway.topic.questions:
+            item = by_scope.get(question.rq_id)
+            if item is None:
+                gateway.event("scope_missing", rq_id=question.rq_id)
+                item = ScopeMatch(rq_id=question.rq_id, relation="insufficient",
+                                  reason="Missing scope check")
+            check_indices(item.claim_indices, known)
+            if (item.relation in {"core", "adjacent"}
+                    and not (item.claim_indices
+                             and set(item.claim_indices) <= supported)):
+                gateway.event("verification_downgrade", match_id=item.rq_id,
+                              reason="Scope relation lacks supported evidence")
+                item = item.model_copy(update={"relation": "insufficient",
+                                               "claim_indices": []})
+            checked_scope.append(item)
+
+            item = by_counter.get(question.rq_id)
+            if item is None:
+                gateway.event("counter_missing", rq_id=question.rq_id)
+                item = CounterCheck(rq_id=question.rq_id, verdict="insufficient",
+                                    reason="Missing counter-check")
+            check_indices(item.claim_indices, known)
+            if (item.verdict == "counterevidence"
+                    and not (item.claim_indices
+                             and set(item.claim_indices) <= supported)):
+                gateway.event("verification_downgrade", match_id=item.rq_id,
+                              reason="Counter-evidence lacks supported citations")
+                item = item.model_copy(update={"verdict": "insufficient",
+                                               "claim_indices": []})
+            checked_counter.append(item)
+        scope, counter = checked_scope, checked_counter
+
     return verification.model_copy(update={
         "rules": supported_matches(verification.rules, "unknown"),
         "relevance": supported_matches(verification.relevance, "insufficient"),
+        "scope": scope,
+        "counter": counter,
     })
 
 
@@ -161,6 +215,7 @@ def reserve(gateway, requests, seconds, http=0):
 def checkpoint_hash(stage, model_name, instruction, data):
     canonical = json.dumps({"stage": stage, "model": model_name,
                             "instruction": instruction, "reading": READING_VERSION,
+                            "contract": contract.SCOPE_VERSION,
                             "data": data}, sort_keys=True, ensure_ascii=False,
                            separators=(",", ":"))
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
@@ -269,7 +324,18 @@ async def investigate(gateway, paper, initial, deep, checkpoints=None, prior_fac
             "inference-time selection requirement is not satisfied by training-time, post-hoc, "
             "or retrospective scoring. A rule violation requires affirmative evidence, such as "
             "the paper explicitly placing the mechanism in another stage. Flag high priority only "
-            "with relevant evidence. Suggest a repair search only for a decisive resolvable gap.")
+            "with relevant evidence. Suggest a repair search only for a decisive resolvable gap. "
+            "For every RQ also return a scope relation: core when the paper's central mechanism "
+            "is the RQ's central concept, adjacent for a neighbouring family (for example KV "
+            "cache compression versus sparse attention, a privacy attack versus tool selection, "
+            "or rule-violation repair versus generating review comments), unrelated, or "
+            "insufficient. When a scope contract is supplied for that RQ use its central_concept "
+            "and excluded families; otherwise use the RQ text and relevance_criteria. Also return "
+            "exactly one counter-check per RQ: the single strongest reason this paper might not "
+            "be a core instance of that RQ (wrong object, wrong stage or mechanism, or an excluded "
+            "family). Use counterevidence only when supported claims show it is not core, and cite "
+            "those supported claim indices. Do not change claim or rule verdicts to fit the scope "
+            "judgment.")
         data = {**payload(gateway.topic, state["evidence"]),
                 "claims": [c.model_dump() for c in state["proposal"].claims]}
 
@@ -282,6 +348,14 @@ async def investigate(gateway, paper, initial, deep, checkpoints=None, prior_fac
                     return True
             for match in verification.relevance:
                 if match.verdict == "supported" and not (
+                        match.claim_indices and set(match.claim_indices) <= supported):
+                    return True
+            for match in verification.scope:
+                if match.relation in {"core", "adjacent"} and not (
+                        match.claim_indices and set(match.claim_indices) <= supported):
+                    return True
+            for match in verification.counter:
+                if match.verdict == "counterevidence" and not (
                         match.claim_indices and set(match.claim_indices) <= supported):
                     return True
             return False
@@ -309,8 +383,9 @@ async def investigate(gateway, paper, initial, deep, checkpoints=None, prior_fac
                     retry = await gateway.ask(
                         "verify", instruction + " A previous response marked a rule or RQ positive "
                         "without citing supported claims. Every satisfied rule and supported RQ must "
-                        "cite at least one supported zero-based claim index; otherwise use unknown or "
-                        "insufficient.", data, Verification)
+                        "cite at least one supported zero-based claim index; every core or adjacent "
+                        "scope relation and every counterevidence verdict must also cite supported "
+                        "claims; otherwise use unknown or insufficient.", data, Verification)
                 except Auth:
                     raise
                 except ToolError as exc:
@@ -365,38 +440,28 @@ async def investigate(gateway, paper, initial, deep, checkpoints=None, prior_fac
 
 def decide(topic, state):
     verification = state["verification"]
-    rules = {r.id: r.verdict for r in verification.rules}
-    relevant = [r for r in verification.relevance if r.verdict == "supported"]
-    eligible = []
-    gaps = []
-    for index, q in enumerate(topic.questions, 1):
-        match = next(r for r in verification.relevance if r.id == q.rq_id)
-        requirements = [rules[f"R{index}.{j}"] for j in range(1, len(q.requirements) + 1)]
-        if match.verdict == "contradicted" or "violated" in requirements:
-            continue
-        if match.verdict == "supported" and all(r == "satisfied" for r in requirements):
-            eligible.append(match)
-        else:
-            gaps.extend(text for text, verdict in zip(q.requirements, requirements)
-                        if verdict == "unknown")
-            if match.verdict == "insufficient":
-                gaps.append(q.text)
-    exclusions = [v for key, v in rules.items() if key.startswith("X")]
-    if "violated" in exclusions:
-        decision, reason = "skip", "Explicit exclusion"
-    elif not eligible and not gaps:
-        decision, reason = "skip", "Verified mismatch"
-    elif eligible and "unknown" not in exclusions:
-        decision, reason = "include", "Verified relevance and applicable requirements"
-    else:
-        decision, reason = "review", "Insufficient evidence for a decisive condition"
-    gaps.extend(text for text, verdict in zip(topic.exclusions, exclusions) if verdict == "unknown")
+    level = "fulltext" if any(e.field == "pdf" for e in state["evidence"]) else "abstract"
+    text = contract.paper_text([e.model_dump() for e in state["evidence"]])
+    policy = contract.evaluate(topic, verification, level, text)
+    effective = policy["rules"]
+    relatedness = policy["relatedness"]
+    core_or_legacy = {rq_id for rq_id, relation in relatedness.items()
+                      if relation in {"core", "legacy"}}
+    relevant = [item for item in verification.relevance
+                if item.verdict == "supported" and item.id in core_or_legacy]
+    gaps = list(policy["gaps"])
+    exclusions = [value for key, value in effective.items() if key.startswith("X")]
+    gaps.extend(text for text, verdict in zip(topic.exclusions, exclusions)
+                if verdict == "unknown")
     if state["proposal"].gap:
         gaps.append(state["proposal"].gap)
-    basis = {
-        i for match in [*verification.rules, *verification.relevance]
-        if match.verdict not in {"unknown", "insufficient"} for i in match.claim_indices
-    }
+    basis = set()
+    for match in verification.rules:
+        if effective.get(match.id) not in {"unknown", "insufficient"}:
+            basis.update(match.claim_indices)
+    for match in verification.relevance:
+        if match.verdict not in {"unknown", "insufficient"}:
+            basis.update(match.claim_indices)
     evidence = {e.id: e.model_dump() for e in state["evidence"]}
     facts, fact_for_claim = [], {}
     for i, claim in enumerate(state["proposal"].claims):
@@ -408,21 +473,29 @@ def decide(topic, state):
                       "decision_basis": i in basis,
                       "rq_ids": [r.id for r in relevant if i in r.claim_indices],
                       "evidence": [evidence[eid] for eid in claim.evidence_ids]})
-    level = "fulltext" if any(e.field == "pdf" for e in state["evidence"]) else "abstract"
     reading = reading_card(state["proposal"], verification, state["evidence"],
                            fact_for_claim, level)
-    priority = ("high" if any(r.high_priority for r in eligible) else "normal"
-                ) if decision == "include" else None
-    return {"decision": decision, "reason": reason, "priority": priority,
-            "relevance": [r.model_dump() for r in verification.relevance],
-            "rules": rules, "rule_details": [r.model_dump() for r in verification.rules],
-            "facts": facts,
-            "questions": {q.rq_id: q.model_dump() for q in topic.questions},
-            "exclusions": topic.exclusions,
-            "unresolved_gaps": list(dict.fromkeys(gaps)),
-            "evidence_status": "partial" if gaps else "complete",
-            "reading": reading,
-            "comparison": {"status": "not_applicable", "deltas": [], "suggestions": []}}
+    result = {"decision": policy["decision"], "reason": policy["reason"],
+              "priority": policy["priority"],
+              "relevance": [r.model_dump() for r in verification.relevance],
+              "relatedness": relatedness,
+              "scope_match": policy["scope_match"],
+              "counter_checks": policy["counter_checks"],
+              "scope_downgrades": policy["scope_downgrades"],
+              "gate_status": policy["gate_status"],
+              "recommendation": policy["recommendation"],
+              "rules_semantics": "v2",
+              "rules": effective,
+              "rule_details": policy["rule_details"],
+              "facts": facts,
+              "questions": {q.rq_id: q.model_dump() for q in topic.questions},
+              "exclusions": topic.exclusions,
+              "unresolved_gaps": list(dict.fromkeys(gaps)),
+              "evidence_status": "partial" if gaps else "complete",
+              "reading": reading,
+              "comparison": {"status": "not_applicable", "deltas": [], "suggestions": []}}
+    result["evidence_key"] = memory.evidence_key(result)
+    return result
 
 
 async def compare(gateway, paper, result, snapshot, repair_used):

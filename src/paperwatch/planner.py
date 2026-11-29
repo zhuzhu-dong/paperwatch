@@ -209,6 +209,8 @@ def _context(store, topic, topic_id, survey_key, gateway, phase, wave, units,
                 "priority": result.get("priority"),
                 "relevance": [{"id": match.get("id"), "verdict": match.get("verdict")}
                               for match in result.get("relevance", [])],
+                "relatedness": result.get("relatedness") or {},
+                "recommendation": result.get("recommendation") or {},
                 "unresolved_gaps": (result.get("unresolved_gaps") or [])[:6],
                 "method": ((fields.get("method") or {}).get("text") or "")[:200],
                 "limitation": ((fields.get("limitation") or {}).get("text") or "")[:200],
@@ -221,9 +223,12 @@ def _facts_per_rq(store, topic_id, survey_key, topic):
     rows = store.rows("""
         SELECT i.result FROM items i JOIN runs r ON r.id=i.run
         LEFT JOIN item_meta m ON m.run=i.run AND m.version=i.version
+        LEFT JOIN item_reading ir ON ir.run=i.run AND ir.version=i.version
         WHERE r.topic=? AND i.status='verified'
           AND (m.question_key=? OR m.question_key IS NULL)
-        ORDER BY i.rowid DESC LIMIT 40
+        ORDER BY CASE WHEN COALESCE(ir.level,json_extract(i.result,'$.reading.level'),
+                                    'abstract')='fulltext'
+                      THEN 0 ELSE 1 END, i.rowid DESC LIMIT 40
     """, (topic_id, survey_key))
     for row in rows:
         try:

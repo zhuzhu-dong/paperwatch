@@ -7,7 +7,7 @@ from fastapi import HTTPException
 from pydantic import AwareDatetime, Field
 
 from .domain import Schema
-from .storage import dump, new_id, paper_key
+from .storage import best_rank, dump, new_id, paper_key, pick_best, reading_level
 
 
 class Schedule(Schema):
@@ -65,9 +65,12 @@ def reading_item(version, result, topic):
     if not choices:
         return None
     _, fact, rqs, evidence = max(choices, key=lambda choice: choice[0])
+    recommendation = result.get("recommendation") or {}
+    depth = recommendation.get("depth") or (result.get("reading") or {}).get("level")
     return {"version": version, "title": result["paper"]["title"], "questions": rqs,
             "reason": fact["statement"], "quote": evidence["quote"], "page_index": evidence.get("page_index"),
-            "evidence_id": evidence.get("id"), "priority": result.get("priority")}
+            "evidence_id": evidence.get("id"), "priority": result.get("priority"),
+            "depth": depth, "abstract_only": bool(recommendation.get("abstract_only", depth != "fulltext"))}
 
 
 def deliver(store, identifier, now):
@@ -82,25 +85,33 @@ def deliver(store, identifier, now):
         previous = db.execute("SELECT content FROM meeting_briefs WHERE topic=? AND delivered IS NOT NULL",
                               (topic_id,))
         used = {paper_key(p["version"]) for row in previous for p in json.loads(row["content"])["papers"]}
-        # A later arXiv version can supersede a previously positive decision.
-        latest = {}
+        # A later arXiv version can supersede a previously positive decision;
+        # depth ranks above recency so a fulltext read is never displaced by a
+        # later abstract-only pass.
+        entries = []
         for version, result in store.verified_results(topic_id, topic, ended_by=plan["due"]):
             key = paper_key(version)
             if key in used or result.get("origin") == "seed":
                 continue
-            number = int(version.rsplit("v", 1)[1])
-            if key not in latest or number > latest[key][0]:
-                latest[key] = (number, version, result)
+            entries.append({"version": version, "result": result,
+                            "level": reading_level(result), "rowid": 0})
+        latest = pick_best(entries, key=lambda entry: paper_key(entry["version"]))
         papers = []
-        for _, version, result in latest.values():
+        for entry in sorted(latest.values(), key=best_rank, reverse=True):
+            version, result = entry["version"], entry["result"]
             if result.get("decision") == "include":
                 item = reading_item(version, result, topic)
                 if item:
                     papers.append(item)
-        papers.sort(key=lambda p: (p["priority"] != "high", p["page_index"] is None))
+        papers.sort(key=lambda p: (p["priority"] != "high", p.get("abstract_only", False),
+                                   p["page_index"] is None))
         selected = papers[:plan["max_papers"]]
+        abstract = sum(1 for item in selected if item.get("abstract_only"))
+        summary = f"本期推荐 {len(selected)} 篇。"
+        if abstract:
+            summary += f"其中 {abstract} 篇仅摘要级证据。"
         content = {"topic_name": topic.name, "papers": selected,
-                   "summary": f"本期推荐 {len(selected)} 篇。" if selected else "本期没有新增推荐。"}
+                   "summary": summary if selected else "本期没有新增推荐。"}
         db.execute("UPDATE meeting_briefs SET delivered=?,content=? WHERE id=?",
                    (stamp(now), dump(content), identifier))
 

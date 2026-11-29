@@ -9,7 +9,8 @@ from uuid import uuid4
 
 from .domain import READING_FIELDS, READING_VERSION, Topic
 
-SCHEMA_VERSION = 9
+SCHEMA_VERSION = 11
+RAW_RESPONSE_LIMIT = 64_000
 
 
 def dump(value):
@@ -23,6 +24,39 @@ def new_id():
 def paper_key(version):
     """Stable identity shared by all arXiv versions of one paper."""
     return version.rsplit("v", 1)[0]
+
+
+def reading_level(result):
+    reading = result.get("reading") if isinstance(result, dict) else None
+    return (reading or {}).get("level") or "abstract"
+
+
+def depth_rank(result_or_level):
+    level = (result_or_level if isinstance(result_or_level, str)
+             else reading_level(result_or_level))
+    return 2 if level == "fulltext" else 1 if level == "abstract" else 0
+
+
+def version_number(version):
+    try:
+        return int(str(version).rsplit("v", 1)[1])
+    except (IndexError, ValueError):
+        return 0
+
+
+def best_rank(entry):
+    return (depth_rank(entry.get("level") or reading_level(entry.get("result") or {})),
+            version_number(entry.get("version")), int(entry.get("rowid") or 0))
+
+
+def pick_best(entries, key):
+    """One entry per key, preferring depth, then newest version, then newest run."""
+    chosen = {}
+    for entry in entries:
+        identity = key(entry)
+        if identity not in chosen or best_rank(entry) > best_rank(chosen[identity]):
+            chosen[identity] = entry
+    return chosen
 
 
 def current_questions(topic):
@@ -110,6 +144,10 @@ class Store:
                 CREATE TABLE IF NOT EXISTS requests(
                     id TEXT PRIMARY KEY, run TEXT, stage TEXT, reserved TEXT,
                     status TEXT, cost TEXT, usage TEXT);
+                CREATE TABLE IF NOT EXISTS model_responses(
+                    request TEXT PRIMARY KEY, run TEXT, stage TEXT, status TEXT,
+                    raw TEXT, error_class TEXT, detail TEXT, finish_reason TEXT,
+                    truncated INTEGER DEFAULT 0, created TEXT DEFAULT CURRENT_TIMESTAMP);
                 CREATE TABLE IF NOT EXISTS items(
                     run TEXT, version TEXT, status TEXT, result TEXT,
                     PRIMARY KEY(run,version));
@@ -174,6 +212,10 @@ class Store:
                     PRIMARY KEY(version,question_key,model,stage,input_hash));
                 CREATE INDEX IF NOT EXISTS idx_events_run ON events(run);
                 CREATE INDEX IF NOT EXISTS idx_requests_run ON requests(run);
+                CREATE INDEX IF NOT EXISTS idx_model_responses_run
+                    ON model_responses(run);
+                CREATE INDEX IF NOT EXISTS idx_model_responses_class
+                    ON model_responses(stage,error_class);
                 CREATE INDEX IF NOT EXISTS idx_runs_topic ON runs(topic);
                 CREATE INDEX IF NOT EXISTS idx_reviews_topic ON reviews(topic);
                 CREATE INDEX IF NOT EXISTS idx_item_meta_q ON item_meta(question_key);
@@ -312,6 +354,24 @@ class Store:
                 due TEXT NOT NULL, max_papers INTEGER NOT NULL, delivered TEXT, content TEXT,
                 UNIQUE(topic,due))""")
             db.execute("CREATE INDEX IF NOT EXISTS meeting_briefs_due ON meeting_briefs(due) WHERE delivered IS NULL")
+        if version < 10:
+            # model_responses is created by the idempotent executescript above;
+            # this bump only records the schema level.
+            pass
+        if version < 11:
+            # Page line counts let document analysis cite stable global line
+            # numbers while still chunking by page. Existing PDFs keep working
+            # through the line-based fallback.
+            db.execute("CREATE TABLE IF NOT EXISTS document_pages(document TEXT PRIMARY KEY "
+                       "REFERENCES documents(id) ON DELETE CASCADE, "
+                       "line_counts TEXT NOT NULL, page_count INTEGER NOT NULL, "
+                       "failed TEXT NOT NULL DEFAULT '[]', text_capped INTEGER NOT NULL DEFAULT 0, "
+                       "created TEXT NOT NULL)")
+            columns = {row[1] for row in db.execute("PRAGMA table_info(document_pages)")}
+            if "failed" not in columns:
+                db.execute("ALTER TABLE document_pages ADD COLUMN failed TEXT NOT NULL DEFAULT '[]'")
+            if "text_capped" not in columns:
+                db.execute("ALTER TABLE document_pages ADD COLUMN text_capped INTEGER NOT NULL DEFAULT 0")
         db.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
 
     @contextmanager
@@ -363,7 +423,8 @@ class Store:
                        "reason='interrupted' WHERE state='active'")
             db.execute("UPDATE tasks SET state='pending' WHERE state='active'")
             db.execute("UPDATE requests SET status='remote_status_unknown', "
-                       "cost=COALESCE(reserved,cost,'0') WHERE status='started'")
+                       "cost=COALESCE(reserved,cost,'0'), usage=? WHERE status='started'",
+                       (dump({"basis": "remote_unknown"}),))
             for run in sorted(set(runs)):
                 db.execute("INSERT INTO events(run,stage,data) VALUES (?,?,?)",
                            (run, "startup_reconcile", dump({
@@ -852,6 +913,7 @@ class Store:
             db.execute("DELETE FROM items WHERE run=?", (run,))
             db.execute("DELETE FROM events WHERE run=?", (run,))
             db.execute("DELETE FROM requests WHERE run=?", (run,))
+            db.execute("DELETE FROM model_responses WHERE run=?", (run,))
             db.execute("DELETE FROM runs WHERE id=?", (run,))
 
     def delete_topic(self, topic_id):
@@ -868,6 +930,7 @@ class Store:
                 db.execute("DELETE FROM items WHERE run=?", (run,))
                 db.execute("DELETE FROM events WHERE run=?", (run,))
                 db.execute("DELETE FROM requests WHERE run=?", (run,))
+                db.execute("DELETE FROM model_responses WHERE run=?", (run,))
             db.execute("DELETE FROM runs WHERE topic=?", (topic_id,))
             db.execute("DELETE FROM scans WHERE revision IN "
                        "(SELECT id FROM revisions WHERE topic=?)", (topic_id,))
@@ -888,6 +951,92 @@ class Store:
     def event(self, run, stage, **data):
         self.execute("INSERT INTO events(run,stage,data,time) VALUES (?,?,?,?)",
                      (run, stage, dump(data), now_iso()))
+
+    def record_response(self, request, run, stage, status, raw=None,
+                        error_class=None, detail=None, finish_reason=None):
+        """Persist the raw model content and its failure class.
+
+        Raw text is capped so a runaway provider response cannot bloat the
+        local database. This is observability only; callers must not let a
+        failure here change the outcome of the model request.
+        """
+        text = raw if isinstance(raw, str) else ("" if raw is None else dump(raw))
+        truncated = len(text) > RAW_RESPONSE_LIMIT
+        note = (detail or "").strip()
+        self.execute(
+            "INSERT OR REPLACE INTO model_responses VALUES(?,?,?,?,?,?,?,?,?,?)",
+            (request, run, stage, status, text[:RAW_RESPONSE_LIMIT], error_class,
+             note[:500] or None, finish_reason, int(truncated), now_iso()))
+
+    def responses(self, run, status=None):
+        if status:
+            return self.rows("SELECT * FROM model_responses WHERE run=? AND status=? "
+                             "ORDER BY rowid", (run, status))
+        return self.rows("SELECT * FROM model_responses WHERE run=? ORDER BY rowid", (run,))
+
+    def response(self, request):
+        rows = self.rows("SELECT * FROM model_responses WHERE request=?", (request,))
+        return rows[0] if rows else None
+
+    def accounting(self, run):
+        """Split a run's ledger into reserved, actual and estimated spend.
+
+        ``cost`` remains the conservative settled amount (unknown failures are
+        charged at the reserved upper bound).  ``basis`` in the usage JSON tells
+        which part is provider-confirmed; rows written before Phase 3 have no
+        basis and are treated as actual when they carry token counts.
+        """
+        rows = self.rows("SELECT status,reserved,cost,usage FROM requests WHERE run=?",
+                         (run,))
+        zero = Decimal(0)
+        reserved = charged = actual = unused = unknown = zero
+        by_status: dict[str, int] = {}
+        by_basis: dict[str, int] = {}
+
+        def money(value):
+            try:
+                return Decimal(str(value if value is not None else "0"))
+            except (InvalidOperation, ValueError):
+                return zero
+
+        for row in rows:
+            reserved += money(row["reserved"])
+            cost = money(row["cost"])
+            charged += cost
+            by_status[row["status"]] = by_status.get(row["status"], 0) + 1
+            usage = {}
+            if row["usage"]:
+                try:
+                    parsed = json.loads(row["usage"])
+                    if isinstance(parsed, dict):
+                        usage = parsed
+                except (TypeError, ValueError):
+                    usage = {}
+            basis = usage.get("basis")
+            if basis is None:
+                basis = ("actual" if "input" in usage and "output" in usage
+                         else "remote_unknown"
+                         if row["status"] == "remote_status_unknown" else "estimated")
+            by_basis[basis] = by_basis.get(basis, 0) + 1
+            if basis == "actual":
+                actual += cost
+                unused += max(zero, money(row["reserved"]) - cost)
+            elif basis == "remote_unknown":
+                unknown += cost
+        def fmt(value):
+            return "0" if value == 0 else str(value)
+
+        return {
+            "requests": len(rows),
+            "reserved": fmt(reserved),
+            "charged": fmt(charged),
+            "actual": fmt(actual),
+            "estimated": fmt(charged - actual),
+            "unused": fmt(unused),
+            "unknown": fmt(unknown),
+            "by_status": by_status,
+            "by_basis": by_basis,
+        }
 
     def item(self, run, version, status, result):
         with self.transaction() as db:
@@ -987,11 +1136,16 @@ class Store:
         """Deduplicated unresolved gaps from the survey's latest verified items."""
         questions, seen = [], set()
         rows = self.rows("""
-            SELECT i.result FROM items i JOIN runs r ON r.id=i.run
+            SELECT i.result,ir.level AS level FROM items i
+            JOIN runs r ON r.id=i.run
             LEFT JOIN item_meta m ON m.run=i.run AND m.version=i.version
+            LEFT JOIN item_reading ir ON ir.run=i.run AND ir.version=i.version
             WHERE r.topic=? AND i.status='verified'
               AND (m.question_key=? OR m.question_key IS NULL)
-            ORDER BY i.rowid DESC LIMIT 40
+            ORDER BY CASE WHEN COALESCE(ir.level,
+                                        json_extract(i.result,'$.reading.level'),
+                                        'abstract')='fulltext'
+                          THEN 0 ELSE 1 END, i.rowid DESC LIMIT 40
         """, (topic_id, survey_key))
         for row in rows:
             try:
@@ -1247,16 +1401,21 @@ class Store:
         return items
 
     def prior_result(self, topic_id, survey_key, paper_key_value, exclude_run=None,
-                     questions=None):
-        """Latest verified result for the same paper_key before this run."""
+                     questions=None, scope_key=None):
+        """Deepest/latest verified result for the same paper_key before this run."""
+        best = None
         for row in self.rows("""
-            SELECT i.run,i.version,i.result,m.question_key AS meta_key FROM items i
+            SELECT i.run,i.version,i.result,i.rowid AS rowid,ir.level AS level,
+                   m.question_key AS meta_key
+            FROM items i
             JOIN runs r ON r.id=i.run
             LEFT JOIN item_meta m ON m.run=i.run AND m.version=i.version
+            LEFT JOIN item_reading ir ON ir.run=i.run AND ir.version=i.version
             WHERE r.topic=? AND i.status='verified' AND i.run<>?
+              AND i.version LIKE ?
               AND (m.question_key=? OR m.question_key IS NULL)
             ORDER BY i.rowid DESC
-        """, (topic_id, exclude_run or "", survey_key)):
+        """, (topic_id, exclude_run or "", f"{paper_key_value}v%", survey_key)):
             if paper_key(row["version"]) != paper_key_value:
                 continue
             try:
@@ -1265,16 +1424,21 @@ class Store:
                 continue
             if not isinstance(result, dict):
                 continue
+            if result.get("scope_key") != scope_key:
+                continue
             if row["meta_key"] is None and questions is not None \
                     and result.get("questions") != questions:
                 continue
-            return {"run": row["run"], "version": row["version"], "result": result}
-        return None
+            entry = {"run": row["run"], "version": row["version"],
+                     "result": result, "level": row["level"], "rowid": row["rowid"]}
+            if best is None or best_rank(entry) > best_rank(best):
+                best = entry
+        return best
 
     def prior_facts(self, topic_id, survey_key, version, exclude_run=None,
-                    questions=None, limit=6):
+                    questions=None, limit=6, scope_key=None):
         prior = self.prior_result(topic_id, survey_key, paper_key(version),
-                                  exclude_run, questions)
+                                  exclude_run, questions, scope_key=scope_key)
         if not prior:
             return []
         facts = []
@@ -1329,39 +1493,52 @@ class Store:
         blocked, excluded = self._exclusions(topic_id, topic)
         return excluded | {key for key, action in blocked.items() if action == "exclude"}
 
-    def reading_history(self, topic_id, topic, survey_key, exclude_keys=(), limit=4):
-        """Latest fulltext reading card per paper for the same survey/topic."""
+    def reading_history(self, topic_id, topic, survey_key, exclude_keys=(), limit=4,
+                        scope_key=None):
+        """Deepest fulltext reading card per paper for the same survey/topic."""
         if limit <= 0:
             return []
+        questions = current_questions(topic)
         rows = self.rows("""
-            SELECT i.run,i.version,i.result,m.reading FROM item_reading m
-            JOIN items i ON i.run=m.run AND i.version=m.version
-            JOIN runs r ON r.id=m.run
-            WHERE r.topic=? AND m.question_key=? AND m.level='fulltext'
-              AND i.status='verified'
-            ORDER BY r.rowid DESC, m.created DESC
+            SELECT i.run,i.version,i.result,i.rowid AS rowid,m.reading,
+                   m.level AS level,m.question_key AS meta_key
+            FROM items i
+            JOIN runs r ON r.id=i.run
+            LEFT JOIN item_reading m ON m.run=i.run AND m.version=i.version
+            WHERE r.topic=? AND i.status='verified'
+              AND (m.question_key=? OR m.question_key IS NULL)
+              AND (m.level='fulltext' OR (m.level IS NULL
+                   AND json_extract(i.result,'$.reading.level')='fulltext'))
+            ORDER BY r.rowid DESC, i.rowid DESC
         """, (topic_id, survey_key))
         blocked, excluded = self._exclusions(topic_id, topic)
         skip = set(exclude_keys)
-        latest = {}
+        entries = []
         for row in rows:
             key = paper_key(row["version"])
             if key in skip or key in excluded or blocked.get(key) == "exclude":
                 continue
-            if key in latest:
-                continue
             try:
                 result = json.loads(row["result"])
-                reading = json.loads(row["reading"])
             except (TypeError, ValueError):
                 continue
-            if not isinstance(result, dict) or not isinstance(reading, dict):
+            if not isinstance(result, dict):
                 continue
-            latest[key] = {"run": row["run"], "version": row["version"],
-                           "result": result, "reading": reading}
-            if len(latest) >= limit:
-                break
-        return list(latest.values())
+            if row["meta_key"] is None and result.get("questions") != questions:
+                continue
+            if result.get("scope_key") != scope_key:
+                continue
+            reading = json.loads(row["reading"]) if row["reading"] else None
+            if not isinstance(reading, dict):
+                reading = result.get("reading") or {}
+            level = row["level"] or reading_level(result)
+            if level != "fulltext":
+                continue
+            entries.append({"run": row["run"], "version": row["version"],
+                            "result": result, "reading": reading,
+                            "level": level, "rowid": row["rowid"]})
+        latest = pick_best(entries, key=lambda entry: paper_key(entry["version"]))
+        return sorted(latest.values(), key=best_rank, reverse=True)[:limit]
 
     def verified_results(self, topic_id, topic, *, ended_by=None):
         # A paper version contributes the latest successful verification only.
@@ -1370,22 +1547,32 @@ class Store:
         # meta (legacy or raw inserts) fall back to comparing stored questions.
         questions = current_questions(topic)
         rows = self.rows("""
-            SELECT i.version,i.result,m.question_key AS meta_key FROM items i
+            SELECT i.version,i.result,i.rowid AS rowid,ir.level AS level,
+                   m.question_key AS meta_key FROM items i
             JOIN runs r ON r.id=i.run
             LEFT JOIN item_meta m ON m.run=i.run AND m.version=i.version
+            LEFT JOIN item_reading ir ON ir.run=i.run AND ir.version=i.version
             WHERE r.topic=? AND i.status='verified'
               AND (m.question_key=? OR m.question_key IS NULL)
               AND (? IS NULL OR (r.status IN ('completed','partial') AND julianday(r.ended)<=julianday(?)))
             ORDER BY i.rowid DESC
         """, (topic_id, question_key(questions), ended_by, ended_by))
         blocked, excluded = self._exclusions(topic_id, topic)
-        latest = {}
+        entries = []
         for row in rows:
-            result = json.loads(row["result"])
+            try:
+                result = json.loads(row["result"])
+            except (TypeError, ValueError):
+                continue
+            if not isinstance(result, dict):
+                continue
             if row["meta_key"] is None and result.get("questions") != questions:
                 continue
-            latest.setdefault(row["version"], result)
-        for version, result in latest.items():
+            entries.append({"version": row["version"], "result": result,
+                            "level": row["level"], "rowid": row["rowid"]})
+        latest = pick_best(entries, key=lambda entry: entry["version"])
+        for entry in sorted(latest.values(), key=best_rank, reverse=True):
+            version, result = entry["version"], entry["result"]
             if paper_key(version) in excluded or blocked.get(paper_key(version)) == "exclude":
                 continue
             yield version, result

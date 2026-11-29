@@ -1,0 +1,1046 @@
+{
+  "schema": "paperwatch-acceptance-diff/1",
+  "before": "2026-11-28T17:50:38.704699+00:00",
+  "after": "2026-11-28T18:24:51.674569+00:00",
+  "metrics": {
+    "include_strict": {
+      "before": {
+        "numerator": 7,
+        "denominator": 13,
+        "value": 0.5384615384615384
+      },
+      "after": {
+        "numerator": 8,
+        "denominator": 8,
+        "value": 1.0
+      },
+      "delta": 0.46153846153846156
+    },
+    "include_relatedness": {
+      "before": {
+        "numerator": 7,
+        "denominator": 13,
+        "value": 0.5384615384615384
+      },
+      "after": {
+        "numerator": 8,
+        "denominator": 8,
+        "value": 1.0
+      },
+      "delta": 0.46153846153846156
+    },
+    "include_recall": {
+      "before": {
+        "numerator": 7,
+        "denominator": 7,
+        "value": 1.0
+      },
+      "after": {
+        "numerator": 8,
+        "denominator": 9,
+        "value": 0.8888888888888888
+      },
+      "delta": -0.11111111111111116
+    },
+    "gate_fp_rate": {
+      "before": {
+        "numerator": 3,
+        "denominator": 13,
+        "value": 0.23076923076923078
+      },
+      "after": {
+        "numerator": 0,
+        "denominator": 10,
+        "value": 0.0
+      },
+      "delta": -0.23076923076923078
+    },
+    "recommendation_agreement": {
+      "before": {
+        "numerator": 11,
+        "denominator": 20,
+        "value": 0.55
+      },
+      "after": {
+        "numerator": 19,
+        "denominator": 22,
+        "value": 0.8636363636363636
+      },
+      "delta": 0.3136363636363636
+    },
+    "same_input_decision": {
+      "before": {
+        "numerator": 2,
+        "denominator": 4,
+        "value": 0.5
+      },
+      "after": {
+        "numerator": 4,
+        "denominator": 4,
+        "value": 1.0
+      },
+      "delta": 0.5
+    },
+    "same_input_gates": {
+      "before": {
+        "numerator": 12,
+        "denominator": 13,
+        "value": 0.9230769230769231
+      },
+      "after": {
+        "numerator": 8,
+        "denominator": 13,
+        "value": 0.6153846153846154
+      },
+      "delta": -0.3076923076923077
+    },
+    "same_input_depth": {
+      "before": {
+        "numerator": 4,
+        "denominator": 4,
+        "value": 1.0
+      },
+      "after": {
+        "numerator": 4,
+        "denominator": 4,
+        "value": 1.0
+      },
+      "delta": 0.0
+    },
+    "relation_accuracy": {
+      "before": null,
+      "after": {
+        "numerator": 6,
+        "denominator": 13,
+        "value": 0.46153846153846156
+      },
+      "delta": null
+    },
+    "relation_core_accuracy": {
+      "before": null,
+      "after": {
+        "numerator": 13,
+        "denominator": 13,
+        "value": 1.0
+      },
+      "delta": null
+    }
+  },
+  "cases": [
+    {
+      "case_id": "fx-alphamath-abstract",
+      "before": {
+        "decision": "review",
+        "relatedness": null,
+        "recommendation": null,
+        "rules": {
+          "R1.1": "unknown"
+        }
+      },
+      "after": {
+        "decision": "review",
+        "relatedness": {},
+        "recommendation": {},
+        "rules": {
+          "R1.1": "unknown"
+        }
+      },
+      "changed": [
+        "relatedness"
+      ],
+      "rule_changes": {},
+      "db": "fixture"
+    },
+    {
+      "case_id": "fx-alphamath-fulltext",
+      "before": {
+        "decision": "include",
+        "relatedness": null,
+        "recommendation": null,
+        "rules": {
+          "R1.1": "satisfied"
+        }
+      },
+      "after": {
+        "decision": "include",
+        "relatedness": {
+          "rq1": "legacy"
+        },
+        "recommendation": {
+          "action": "include",
+          "depth": "fulltext",
+          "abstract_only": false,
+          "priority": "high",
+          "relation": {
+            "rq1": "legacy"
+          },
+          "rq_ids": [
+            "rq1"
+          ],
+          "gate_status": {
+            "rq1": "satisfied"
+          },
+          "basis": "Core relation and requirements satisfied"
+        },
+        "rules": {
+          "R1.1": "satisfied"
+        }
+      },
+      "changed": [
+        "reading_verified",
+        "relatedness"
+      ],
+      "rule_changes": {},
+      "db": "fixture"
+    },
+    {
+      "case_id": "fx-masprm",
+      "before": {
+        "decision": "include",
+        "relatedness": null,
+        "recommendation": null,
+        "rules": {
+          "R1.1": "satisfied"
+        }
+      },
+      "after": {
+        "decision": "include",
+        "relatedness": {
+          "rq1": "legacy"
+        },
+        "recommendation": {
+          "action": "include",
+          "depth": "fulltext",
+          "abstract_only": false,
+          "priority": "high",
+          "relation": {
+            "rq1": "legacy"
+          },
+          "rq_ids": [
+            "rq1"
+          ],
+          "gate_status": {
+            "rq1": "satisfied"
+          },
+          "basis": "Core relation and requirements satisfied"
+        },
+        "rules": {
+          "R1.1": "satisfied"
+        }
+      },
+      "changed": [
+        "reading_verified",
+        "relatedness"
+      ],
+      "rule_changes": {},
+      "db": "fixture"
+    },
+    {
+      "case_id": "ho-2406-fulltext",
+      "before": {
+        "decision": "include",
+        "relatedness": null,
+        "recommendation": null,
+        "rules": {
+          "R1.1": "satisfied"
+        }
+      },
+      "after": {
+        "decision": "include",
+        "relatedness": {},
+        "recommendation": {},
+        "rules": {
+          "R1.1": "satisfied"
+        }
+      },
+      "changed": [
+        "relatedness"
+      ],
+      "rule_changes": {},
+      "db": "holdout"
+    },
+    {
+      "case_id": "ho-2408-abstract",
+      "before": {
+        "decision": "review",
+        "relatedness": null,
+        "recommendation": null,
+        "rules": {
+          "R1.1": "unknown"
+        }
+      },
+      "after": {
+        "decision": "review",
+        "relatedness": {},
+        "recommendation": {},
+        "rules": {
+          "R1.1": "unknown"
+        }
+      },
+      "changed": [
+        "relatedness"
+      ],
+      "rule_changes": {},
+      "db": "holdout"
+    },
+    {
+      "case_id": "ho-2408-fulltext",
+      "before": {
+        "decision": "include",
+        "relatedness": null,
+        "recommendation": null,
+        "rules": {
+          "R1.1": "satisfied"
+        }
+      },
+      "after": {
+        "decision": "include",
+        "relatedness": {},
+        "recommendation": {},
+        "rules": {
+          "R1.1": "satisfied"
+        }
+      },
+      "changed": [
+        "relatedness"
+      ],
+      "rule_changes": {},
+      "db": "holdout"
+    },
+    {
+      "case_id": "ho-math-shepherd-abstract",
+      "before": {
+        "decision": "review",
+        "relatedness": null,
+        "recommendation": null,
+        "rules": {
+          "R1.1": "unknown"
+        }
+      },
+      "after": {
+        "decision": "review",
+        "relatedness": {},
+        "recommendation": {},
+        "rules": {
+          "R1.1": "unknown"
+        }
+      },
+      "changed": [
+        "relatedness"
+      ],
+      "rule_changes": {},
+      "db": "holdout"
+    },
+    {
+      "case_id": "ho-math-shepherd-fulltext",
+      "before": {
+        "decision": "review",
+        "relatedness": null,
+        "recommendation": null,
+        "rules": {
+          "R1.1": "unknown"
+        }
+      },
+      "after": {
+        "decision": "review",
+        "relatedness": {},
+        "recommendation": {},
+        "rules": {
+          "R1.1": "unknown"
+        }
+      },
+      "changed": [
+        "relatedness"
+      ],
+      "rule_changes": {},
+      "db": "holdout"
+    },
+    {
+      "case_id": "ho-tot-fulltext",
+      "before": {
+        "decision": "include",
+        "relatedness": null,
+        "recommendation": null,
+        "rules": {
+          "R1.1": "satisfied"
+        }
+      },
+      "after": {
+        "decision": "include",
+        "relatedness": {
+          "rq1": "legacy"
+        },
+        "recommendation": {
+          "action": "include",
+          "depth": "fulltext",
+          "abstract_only": false,
+          "priority": "high",
+          "relation": {
+            "rq1": "legacy"
+          },
+          "rq_ids": [
+            "rq1"
+          ],
+          "gate_status": {
+            "rq1": "satisfied"
+          },
+          "basis": "Core relation and requirements satisfied"
+        },
+        "rules": {
+          "R1.1": "satisfied"
+        }
+      },
+      "changed": [
+        "reading_verified",
+        "relatedness"
+      ],
+      "rule_changes": {},
+      "db": "holdout"
+    },
+    {
+      "case_id": "s1-loomkv",
+      "before": {
+        "decision": "include",
+        "relatedness": null,
+        "recommendation": null,
+        "rules": {
+          "R1.1": "satisfied",
+          "R1.2": "satisfied",
+          "X1": "not_triggered",
+          "X2": "not_triggered",
+          "X3": "not_triggered"
+        }
+      },
+      "after": {
+        "decision": "skip",
+        "relatedness": {
+          "rq1": "unrelated"
+        },
+        "recommendation": {
+          "action": "skip",
+          "depth": "abstract",
+          "abstract_only": true,
+          "priority": null,
+          "relation": {
+            "rq1": "unrelated"
+          },
+          "rq_ids": [],
+          "gate_status": {
+            "rq1": "blocked"
+          },
+          "basis": "Verified mismatch"
+        },
+        "rules": {
+          "R1.1": "satisfied",
+          "R1.2": "violated",
+          "X1": "unknown",
+          "X2": "unknown",
+          "X3": "unknown"
+        }
+      },
+      "changed": [
+        "decision",
+        "priority",
+        "depth",
+        "reading_verified",
+        "relatedness"
+      ],
+      "rule_changes": {
+        "R1.2": [
+          "satisfied",
+          "violated"
+        ],
+        "X1": [
+          "not_triggered",
+          "unknown"
+        ],
+        "X2": [
+          "not_triggered",
+          "unknown"
+        ],
+        "X3": [
+          "not_triggered",
+          "unknown"
+        ]
+      },
+      "db": "acceptance"
+    },
+    {
+      "case_id": "s1-reskv",
+      "before": {
+        "decision": "include",
+        "relatedness": null,
+        "recommendation": null,
+        "rules": {
+          "R1.1": "satisfied",
+          "R1.2": "satisfied",
+          "X1": "not_triggered",
+          "X2": "not_triggered",
+          "X3": "not_triggered"
+        }
+      },
+      "after": {
+        "decision": "skip",
+        "relatedness": {
+          "rq1": "unrelated"
+        },
+        "recommendation": {
+          "action": "skip",
+          "depth": "abstract",
+          "abstract_only": true,
+          "priority": null,
+          "relation": {
+            "rq1": "unrelated"
+          },
+          "rq_ids": [],
+          "gate_status": {
+            "rq1": "blocked"
+          },
+          "basis": "Verified mismatch: not a core instance"
+        },
+        "rules": {
+          "R1.1": "satisfied",
+          "R1.2": "unknown",
+          "X1": "not_triggered",
+          "X2": "not_triggered",
+          "X3": "not_triggered"
+        }
+      },
+      "changed": [
+        "decision",
+        "priority",
+        "depth",
+        "reading_verified",
+        "relatedness"
+      ],
+      "rule_changes": {
+        "R1.2": [
+          "satisfied",
+          "unknown"
+        ]
+      },
+      "db": "acceptance"
+    },
+    {
+      "case_id": "s1-sparda",
+      "before": {
+        "decision": "include",
+        "relatedness": null,
+        "recommendation": null,
+        "rules": {
+          "R1.1": "satisfied",
+          "R1.2": "satisfied",
+          "X1": "not_triggered",
+          "X2": "not_triggered",
+          "X3": "not_triggered"
+        }
+      },
+      "after": {
+        "decision": "include",
+        "relatedness": {
+          "rq1": "core"
+        },
+        "recommendation": {
+          "action": "include",
+          "depth": "fulltext",
+          "abstract_only": false,
+          "priority": "high",
+          "relation": {
+            "rq1": "core"
+          },
+          "rq_ids": [
+            "rq1"
+          ],
+          "gate_status": {
+            "rq1": "satisfied"
+          },
+          "basis": "Core relation and requirements satisfied"
+        },
+        "rules": {
+          "R1.1": "satisfied",
+          "R1.2": "satisfied",
+          "X1": "not_triggered",
+          "X2": "not_triggered",
+          "X3": "not_triggered"
+        }
+      },
+      "changed": [
+        "relatedness"
+      ],
+      "rule_changes": {},
+      "db": "acceptance"
+    },
+    {
+      "case_id": "s2-eats",
+      "before": {
+        "decision": null,
+        "relatedness": null,
+        "recommendation": null,
+        "rules": {}
+      },
+      "after": {
+        "decision": "include",
+        "relatedness": {
+          "rq1": "core",
+          "rq2": "adjacent",
+          "rq3": "core"
+        },
+        "recommendation": {
+          "action": "include",
+          "depth": "fulltext",
+          "abstract_only": false,
+          "priority": "high",
+          "relation": {
+            "rq1": "core",
+            "rq2": "adjacent",
+            "rq3": "core"
+          },
+          "rq_ids": [
+            "rq1",
+            "rq3"
+          ],
+          "gate_status": {
+            "rq1": "satisfied",
+            "rq2": "blocked",
+            "rq3": "satisfied"
+          },
+          "basis": "Core relation and requirements satisfied"
+        },
+        "rules": {}
+      },
+      "changed": [
+        "decision",
+        "priority",
+        "depth",
+        "reading_verified",
+        "relatedness"
+      ],
+      "rule_changes": {},
+      "db": "acceptance"
+    },
+    {
+      "case_id": "s2-intentminer-abstract",
+      "before": {
+        "decision": "include",
+        "relatedness": null,
+        "recommendation": null,
+        "rules": {}
+      },
+      "after": {
+        "decision": "skip",
+        "relatedness": {
+          "rq1": "unrelated",
+          "rq2": "unrelated",
+          "rq3": "unrelated"
+        },
+        "recommendation": {
+          "action": "skip",
+          "depth": "abstract",
+          "abstract_only": true,
+          "priority": null,
+          "relation": {
+            "rq1": "unrelated",
+            "rq2": "unrelated",
+            "rq3": "unrelated"
+          },
+          "rq_ids": [],
+          "gate_status": {
+            "rq1": "blocked",
+            "rq2": "blocked",
+            "rq3": "blocked"
+          },
+          "basis": "Verified mismatch: not a core instance"
+        },
+        "rules": {}
+      },
+      "changed": [
+        "decision",
+        "priority",
+        "relatedness"
+      ],
+      "rule_changes": {},
+      "db": "acceptance"
+    },
+    {
+      "case_id": "s2-intentminer-fulltext",
+      "before": {
+        "decision": "include",
+        "relatedness": null,
+        "recommendation": null,
+        "rules": {}
+      },
+      "after": {
+        "decision": "skip",
+        "relatedness": {
+          "rq1": "unrelated",
+          "rq2": "unrelated",
+          "rq3": "unrelated"
+        },
+        "recommendation": {
+          "action": "skip",
+          "depth": "abstract",
+          "abstract_only": true,
+          "priority": null,
+          "relation": {
+            "rq1": "unrelated",
+            "rq2": "unrelated",
+            "rq3": "unrelated"
+          },
+          "rq_ids": [],
+          "gate_status": {
+            "rq1": "blocked",
+            "rq2": "blocked",
+            "rq3": "blocked"
+          },
+          "basis": "Verified mismatch: not a core instance"
+        },
+        "rules": {}
+      },
+      "changed": [
+        "decision",
+        "priority",
+        "depth",
+        "reading_verified",
+        "relatedness"
+      ],
+      "rule_changes": {},
+      "db": "acceptance"
+    },
+    {
+      "case_id": "s2-looking-not-picking",
+      "before": {
+        "decision": null,
+        "relatedness": null,
+        "recommendation": null,
+        "rules": {}
+      },
+      "after": {
+        "decision": "review",
+        "relatedness": {
+          "rq1": "core",
+          "rq2": "adjacent",
+          "rq3": "adjacent"
+        },
+        "recommendation": {
+          "action": "review",
+          "depth": "abstract",
+          "abstract_only": true,
+          "priority": null,
+          "relation": {
+            "rq1": "core",
+            "rq2": "adjacent",
+            "rq3": "adjacent"
+          },
+          "rq_ids": [
+            "rq1"
+          ],
+          "gate_status": {
+            "rq1": "satisfied",
+            "rq2": "satisfied",
+            "rq3": "blocked"
+          },
+          "basis": "Full-text or exclusion evidence needed"
+        },
+        "rules": {}
+      },
+      "changed": [
+        "decision",
+        "depth",
+        "reading_verified",
+        "relatedness"
+      ],
+      "rule_changes": {},
+      "db": "acceptance"
+    },
+    {
+      "case_id": "s2-ludius",
+      "before": {
+        "decision": "include",
+        "relatedness": null,
+        "recommendation": null,
+        "rules": {}
+      },
+      "after": {
+        "decision": "skip",
+        "relatedness": {
+          "rq1": "unrelated",
+          "rq2": "unrelated",
+          "rq3": "unrelated"
+        },
+        "recommendation": {
+          "action": "skip",
+          "depth": "abstract",
+          "abstract_only": true,
+          "priority": null,
+          "relation": {
+            "rq1": "unrelated",
+            "rq2": "unrelated",
+            "rq3": "unrelated"
+          },
+          "rq_ids": [],
+          "gate_status": {
+            "rq1": "blocked",
+            "rq2": "blocked",
+            "rq3": "blocked"
+          },
+          "basis": "Verified mismatch: not a core instance"
+        },
+        "rules": {}
+      },
+      "changed": [
+        "decision",
+        "priority",
+        "relatedness"
+      ],
+      "rule_changes": {},
+      "db": "acceptance"
+    },
+    {
+      "case_id": "s2-ml-tool-bench",
+      "before": {
+        "decision": "include",
+        "relatedness": null,
+        "recommendation": null,
+        "rules": {}
+      },
+      "after": {
+        "decision": "include",
+        "relatedness": {
+          "rq1": "core",
+          "rq2": "core",
+          "rq3": "core"
+        },
+        "recommendation": {
+          "action": "include",
+          "depth": "fulltext",
+          "abstract_only": false,
+          "priority": "high",
+          "relation": {
+            "rq1": "core",
+            "rq2": "core",
+            "rq3": "core"
+          },
+          "rq_ids": [
+            "rq1",
+            "rq2",
+            "rq3"
+          ],
+          "gate_status": {
+            "rq1": "satisfied",
+            "rq2": "satisfied",
+            "rq3": "satisfied"
+          },
+          "basis": "Core relation and requirements satisfied"
+        },
+        "rules": {}
+      },
+      "changed": [
+        "relatedness"
+      ],
+      "rule_changes": {},
+      "db": "acceptance"
+    },
+    {
+      "case_id": "s2-revela",
+      "before": {
+        "decision": "review",
+        "relatedness": null,
+        "recommendation": null,
+        "rules": {}
+      },
+      "after": {
+        "decision": "skip",
+        "relatedness": {
+          "rq1": "unrelated",
+          "rq2": "unrelated",
+          "rq3": "unrelated"
+        },
+        "recommendation": {
+          "action": "skip",
+          "depth": "abstract",
+          "abstract_only": true,
+          "priority": null,
+          "relation": {
+            "rq1": "unrelated",
+            "rq2": "unrelated",
+            "rq3": "unrelated"
+          },
+          "rq_ids": [],
+          "gate_status": {
+            "rq1": "blocked",
+            "rq2": "blocked",
+            "rq3": "blocked"
+          },
+          "basis": "Verified mismatch: not a core instance"
+        },
+        "rules": {}
+      },
+      "changed": [
+        "decision",
+        "relatedness"
+      ],
+      "rule_changes": {},
+      "db": "acceptance"
+    },
+    {
+      "case_id": "s2-smartlens",
+      "before": {
+        "decision": "review",
+        "relatedness": null,
+        "recommendation": null,
+        "rules": {}
+      },
+      "after": {
+        "decision": "skip",
+        "relatedness": {
+          "rq1": "unrelated",
+          "rq2": "unrelated",
+          "rq3": "unrelated"
+        },
+        "recommendation": {
+          "action": "skip",
+          "depth": "abstract",
+          "abstract_only": true,
+          "priority": null,
+          "relation": {
+            "rq1": "unrelated",
+            "rq2": "unrelated",
+            "rq3": "unrelated"
+          },
+          "rq_ids": [],
+          "gate_status": {
+            "rq1": "blocked",
+            "rq2": "blocked",
+            "rq3": "blocked"
+          },
+          "basis": "Verified mismatch: not a core instance"
+        },
+        "rules": {}
+      },
+      "changed": [
+        "decision",
+        "relatedness"
+      ],
+      "rule_changes": {},
+      "db": "acceptance"
+    },
+    {
+      "case_id": "s2-unstable-drone",
+      "before": {
+        "decision": "review",
+        "relatedness": null,
+        "recommendation": null,
+        "rules": {}
+      },
+      "after": {
+        "decision": "skip",
+        "relatedness": {
+          "rq1": "unrelated",
+          "rq2": "unrelated",
+          "rq3": "adjacent"
+        },
+        "recommendation": {
+          "action": "skip",
+          "depth": "abstract",
+          "abstract_only": true,
+          "priority": null,
+          "relation": {
+            "rq1": "unrelated",
+            "rq2": "unrelated",
+            "rq3": "adjacent"
+          },
+          "rq_ids": [],
+          "gate_status": {
+            "rq1": "blocked",
+            "rq2": "blocked",
+            "rq3": "blocked"
+          },
+          "basis": "Verified mismatch: not a core instance"
+        },
+        "rules": {}
+      },
+      "changed": [
+        "decision",
+        "relatedness"
+      ],
+      "rule_changes": {},
+      "db": "acceptance"
+    },
+    {
+      "case_id": "s3-fixed-or-deleted",
+      "before": {
+        "decision": "include",
+        "relatedness": null,
+        "recommendation": null,
+        "rules": {
+          "R1.1": "satisfied",
+          "R1.2": "satisfied",
+          "X1": "not_triggered"
+        }
+      },
+      "after": {
+        "decision": "skip",
+        "relatedness": {
+          "rq1": "unrelated"
+        },
+        "recommendation": {
+          "action": "skip",
+          "depth": "abstract",
+          "abstract_only": true,
+          "priority": null,
+          "relation": {
+            "rq1": "unrelated"
+          },
+          "rq_ids": [],
+          "gate_status": {
+            "rq1": "blocked"
+          },
+          "basis": "Verified mismatch: not a core instance"
+        },
+        "rules": {
+          "R1.1": "satisfied",
+          "R1.2": "violated",
+          "X1": "unknown"
+        }
+      },
+      "changed": [
+        "decision",
+        "priority",
+        "relatedness"
+      ],
+      "rule_changes": {
+        "R1.2": [
+          "satisfied",
+          "violated"
+        ],
+        "X1": [
+          "not_triggered",
+          "unknown"
+        ]
+      },
+      "db": "acceptance"
+    }
+  ],
+  "fixed_false_positives": [
+    "s1-loomkv",
+    "s1-reskv",
+    "s2-intentminer-abstract",
+    "s2-intentminer-fulltext",
+    "s2-ludius",
+    "s3-fixed-or-deleted"
+  ],
+  "new_false_positives": [],
+  "regressed_true_positives": [],
+  "recall": {
+    "before": {
+      "numerator": 7,
+      "denominator": 7,
+      "value": 1.0
+    },
+    "after": {
+      "numerator": 8,
+      "denominator": 9,
+      "value": 0.8888888888888888
+    }
+  }
+}

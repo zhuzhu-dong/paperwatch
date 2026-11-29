@@ -1,5 +1,10 @@
 # 读者协议：用一份简报决定下一步
 
+> Phase 0 起，本协议扩展为三类独立标签：`relatedness`（core/adjacent/unrelated）、
+> 硬条件（`R*` 满足/违反/未知，`X*` 命中排除才算满足）、以及 `recommendation`
+> （include/review/skip）。不要把“相邻工作”“硬条件被满足”“值得推荐”压成一个判断；
+> 用例、指标与复现命令见 `fixtures/acceptance/README.md` 与 `fixtures/acceptance/BASELINE.md`。
+
 本协议用于 P0 验收：研究者只读简报（不看论文正文、事件、矩阵 JSON 或文献库徽章），
 判断是否能在大部分论文上跳过粗读，并据此决定下一步研究行动。
 

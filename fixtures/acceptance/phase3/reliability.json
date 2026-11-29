@@ -1,0 +1,44 @@
+{
+  "schema": "paperwatch-reliability/1",
+  "generated": "2026-11-29T02:45:36.706283+00:00",
+  "responses": {
+    "malformed/schema": 9,
+    "ok/none": 127
+  },
+  "events": {
+    "field_retry/none": 2,
+    "parse_pdf/ok": 7,
+    "parse_pdf/started": 13,
+    "schema_rejected/none": 19,
+    "schema_repaired/none": 4,
+    "schema_retry/none": 13,
+    "transport_retry/none": 4
+  },
+  "parse": {},
+  "requests": {
+    "total": 234,
+    "by_status": {
+      "malformed": 19,
+      "ok": 207,
+      "error": 8
+    },
+    "by_basis": {
+      "actual": 226,
+      "estimated": 8
+    },
+    "reserved": "1.5794763",
+    "charged": "0.4674615",
+    "actual": "0.3592614",
+    "estimated": "0.1082001",
+    "unused": "1.1120148",
+    "unknown": "0"
+  },
+  "documents": {
+    "analyses": 17,
+    "completed": 11,
+    "partial": 1,
+    "error": 5,
+    "with_coverage": 11,
+    "failed_chunks": 0
+  }
+}

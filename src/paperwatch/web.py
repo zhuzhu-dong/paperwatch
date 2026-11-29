@@ -16,7 +16,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, Res
 from pydantic import Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import account, documents, materials, meetings, qa
+from . import account, contract, documents, materials, meetings, qa
 from .application import Application, Busy, brief
 from .application import estimate as queue_estimate
 from .domain import Schema, Short, Text, Topic, Version
@@ -297,7 +297,9 @@ def create_app(path=None, *, require_login=True):
 
     @app.post("/api/topics", status_code=201)
     def create(input: Topic):
-        return store().save_topic(input)
+        saved = store().save_topic(input)
+        warnings = contract.soft_conflicts(input)
+        return {**saved, "contract_warnings": warnings} if warnings else saved
 
     @app.put("/api/topics/{topic_id}")
     def revise(topic_id: str, input: Revision):
@@ -309,6 +311,13 @@ def create_app(path=None, *, require_login=True):
         if previous.questions != input.patch.questions:
             saved = {**saved, "warning": "研究问题已变更，旧结论将不再计入文献库与历史比较；"
                                          "如需保留请勿修改 RQ。"}
+        warnings = contract.soft_conflicts(input.patch)
+        if contract.scope_key(previous) != contract.scope_key(input.patch):
+            warnings = [{"code": "scope_changed",
+                         "message": "证据契约已变更：新运行使用新 scope，"
+                                    "旧结论保留供审计。"}] + warnings
+        if warnings:
+            saved = {**saved, "contract_warnings": warnings}
         return saved
 
     @app.post("/api/topics/{topic_id}/runs", status_code=202)
@@ -435,6 +444,7 @@ def create_app(path=None, *, require_login=True):
         row["cost"] = str(sum((Decimal(r["cost"]) for r in requests), Decimal(0)))
         row["requests"] = len(requests)
         row["request_errors"] = sum(r["status"] != "ok" for r in requests)
+        row["accounting"] = store().accounting(run_id)
         row["coverage"] = []
         for event in store().rows("SELECT data FROM events WHERE run=? AND stage='discovery' "
                                   "ORDER BY id", (run_id,)):
@@ -533,7 +543,11 @@ def create_app(path=None, *, require_login=True):
         get_topic(topic_id)
         for row in store().rows(
                 "SELECT i.version,i.result FROM items i JOIN runs r ON r.id=i.run "
-                "WHERE r.topic=? AND i.status='verified'", (topic_id,)):
+                "LEFT JOIN item_reading ir ON ir.run=i.run AND ir.version=i.version "
+                "WHERE r.topic=? AND i.status='verified' "
+                "ORDER BY CASE WHEN COALESCE(ir.level,"
+                "json_extract(i.result,'$.reading.level'),'abstract')='fulltext' "
+                "THEN 0 ELSE 1 END, i.rowid DESC", (topic_id,)):
             for fact in json.loads(row["result"])["facts"]:
                 for value in fact.get("evidence", []):
                     if value["id"] == evidence_id:
@@ -575,16 +589,21 @@ def create_app(path=None, *, require_login=True):
         for row in store().rows("SELECT i.version,i.result,i.run,m.question_key AS meta_key "
                                 "FROM items i JOIN runs r ON r.id=i.run "
                                 "LEFT JOIN item_meta m ON m.run=i.run AND m.version=i.version "
+                                "LEFT JOIN item_reading ir ON ir.run=i.run AND ir.version=i.version "
                                 "WHERE r.topic=? AND i.status='verified' "
                                 "AND (m.question_key=? OR m.question_key IS NULL) "
-                                "ORDER BY i.rowid DESC", (topic_id, question_key(questions))):
+                                "ORDER BY CASE WHEN COALESCE(ir.level, "
+                                "json_extract(i.result,'$.reading.level'),'abstract')='fulltext' "
+                                "THEN 0 ELSE 1 END, i.rowid DESC",
+                                (topic_id, question_key(questions))):
             result = json.loads(row["result"])
             if row["meta_key"] is None and result.get("questions") != questions:
                 continue
             version = row["version"]
-            if version in seen:
+            identity = paper_key(version)
+            if identity in seen:
                 continue
-            seen.add(version)
+            seen.add(identity)
             review = latest_review.get(paper_key(version))
             excluded = blocking.get(paper_key(version)) == "exclude"
             if excluded and not include_excluded:
@@ -593,9 +612,17 @@ def create_app(path=None, *, require_login=True):
                 continue
             if priority and result.get("priority") != priority:
                 continue
-            if rq_id and not any(match["id"] == rq_id and match["verdict"] == "supported"
-                                 for match in result.get("relevance", [])):
-                continue
+            if rq_id:
+                relatedness = result.get("relatedness") or {}
+                relevant = any(match["id"] == rq_id and match["verdict"] == "supported"
+                               for match in result.get("relevance", []))
+                if relatedness:
+                    relation = relatedness.get(rq_id)
+                    matched = relation == "core" or (relation == "legacy" and relevant)
+                else:
+                    matched = relevant
+                if not matched:
+                    continue
             baseline = snapshot(row["run"])
             referenced = set()
             comparisons = result.get("comparison", {})

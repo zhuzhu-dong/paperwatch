@@ -1,0 +1,134 @@
+{
+  "rows": [
+    {
+      "id": "ef53db6295b842f9b715007a5dba72ac",
+      "kind": "card",
+      "field": "method",
+      "system_class": "wording",
+      "human": "wording"
+    },
+    {
+      "id": "90a4e2281b7a40009ebdf3253f3e11df",
+      "kind": "card",
+      "field": "contribution",
+      "system_class": "wording",
+      "human": "wording"
+    },
+    {
+      "id": "86c9af8e9ea342d4a0657244e60462be",
+      "kind": "card",
+      "field": "baseline",
+      "system_class": "wording",
+      "human": "wording"
+    },
+    {
+      "id": "592a5ade47d44499a87e90447e047411",
+      "kind": "card",
+      "field": "metric",
+      "system_class": "wording",
+      "human": "wording"
+    },
+    {
+      "id": "53e8f4dc7caf4390b83d03cc8868b213",
+      "kind": "card",
+      "field": "limitation",
+      "system_class": "wording",
+      "human": "wording"
+    },
+    {
+      "id": "0fc5c7b1af0849edb89543c00360a8e6",
+      "kind": "gap",
+      "field": "added",
+      "system_class": "wording",
+      "human": "genuine"
+    },
+    {
+      "id": "2bf43fba9a364b99be1fe415da2666d2",
+      "kind": "gap",
+      "field": "removed",
+      "system_class": "wording",
+      "human": "wording"
+    },
+    {
+      "id": "ce1a531404a948f5ba5fb31a8ca37294",
+      "kind": "priority",
+      "field": "priority",
+      "system_class": "drift",
+      "human": "genuine"
+    },
+    {
+      "id": "e8630112c60645a19eb1503817089b6e",
+      "kind": "relevance",
+      "field": "rq2",
+      "system_class": "drift",
+      "human": "false"
+    },
+    {
+      "id": "14012b2d7a9942198a46f92050c9201d",
+      "kind": "card",
+      "field": "method",
+      "system_class": "drift",
+      "human": "wording"
+    },
+    {
+      "id": "ae869c2c062e4ca4809b069e3b249f60",
+      "kind": "card",
+      "field": "contribution",
+      "system_class": "drift",
+      "human": "wording"
+    },
+    {
+      "id": "09d82b4a80d7436789f5e6ad968ab08c",
+      "kind": "card",
+      "field": "baseline",
+      "system_class": "drift",
+      "human": "wording"
+    },
+    {
+      "id": "dba803090f0e455197d5e7620157cf80",
+      "kind": "card",
+      "field": "metric",
+      "system_class": "drift",
+      "human": "wording"
+    },
+    {
+      "id": "48976655719a45e4a4eb1e5de2f6ddb9",
+      "kind": "card",
+      "field": "limitation",
+      "system_class": "drift",
+      "human": "wording"
+    },
+    {
+      "id": "be432daf141644049534c260ed7053d5",
+      "kind": "gap",
+      "field": "added",
+      "system_class": "drift",
+      "human": "wording"
+    },
+    {
+      "id": "f6e9d02bb0a042c6a492545271a0713d",
+      "kind": "gap",
+      "field": "removed",
+      "system_class": "drift",
+      "human": "wording"
+    },
+    {
+      "id": "c23447c01112455c8c5ff3ee25010b7f",
+      "kind": "gap",
+      "field": "removed",
+      "system_class": "drift",
+      "human": "wording"
+    }
+  ],
+  "confusion": {
+    "wording/wording": 6,
+    "wording/genuine": 1,
+    "drift/genuine": 1,
+    "drift/false": 1,
+    "drift/wording": 8
+  },
+  "counts": {
+    "wording": 7,
+    "drift": 10
+  }
+}

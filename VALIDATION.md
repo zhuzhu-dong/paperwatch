@@ -1,5 +1,58 @@
 # PaperWatch 验证记录
 
+## 2026-11-29 Phase 3 可靠性与费用
+
+本轮只修模型调用的可靠性、PDF 部分结果与记账可见性；不改 Phase 1 证据契约、Phase 2 记忆语义，也不做安静轮/expansion/探索 UX。
+
+- **确定性修复**：新增 `repair.py`；在校验前修复代码围栏、重复/缺失/尾逗号、多余右括号、游离引号/token、extra data，删除 schema 未定义字段，按 `max_length` 截断超长文本/列表；不做类型强制或枚举猜测。修复成功仍保存原始 raw，并写 `schema_repaired` 事件。
+- **字段级重试**：修复后仍失败且错误集中在 ≤2 个顶层字段时，只重问这些字段并用缩小 schema 合并；一次重试预算与 transport 共享；根级/多字段错误回退整包重试。
+- **transport**：细分 connect/read/write 超时；`Transient` 重试前短抖动退避（最多一次），事件记录 `error_class` 与 `delay_ms`。
+- **PDF**：`pdf_worker` v2 逐页容错，单页失败/文本上限不再整体失败；`extract_pages` 返回带 `failed`/`text_capped` 的 `PageSet`。上传 PDF 保存页行数（schema v11 `document_pages`），`document_analysis` 按 ≤4 页/≤12KB 分块、全局行号引用、合并去重并记录 `coverage`/`scope`；部分块失败仍交付已成功块。
+- **记账**：`requests.usage` 标注 `basis=actual/estimated/remote_unknown`；`Store.accounting` 与 `/api/runs/{id}`、brief、digest 展示 reserved/charged/actual/estimated/unused；未知失败仍按预留上界保守结算。重启对账写入 `remote_unknown`。
+- **离线重放（Phase 1 库，只读）**：117 条原始响应，16 条 malformed；**13 条被确定性修复并直接通过 schema**，3 条仍需重试（1 条可字段重试、2 条结构有歧义）。投影 schema 重试率 **13.68% → 2.56%**。
+- **小主题 live（S2，20 请求）**：$0.0306；`schema_repaired` 3 次（未多花请求），`schema_rejected` 1 次 → `field_retry` 1 次，**整包 schema 重试 0**；含字段重试的 schema 重试率 1/20 = **5.0%**。
+- **14 页 PDF 连续 5 次**：全部 `completed`；每次 5 块、覆盖第 1–14 页、无失败块；合计 25 请求 / **$0.0442**。修复前的一次运行因 `merge_fields` 把 Pydantic 对象直接塞进 `json.dumps` 触发 TypeError，已修复并加 `test_field_retry_merges_model_lists`。
+- **代码审查修复**：legacy 行分块达到 `DOC_CHUNK_LIMIT` 后不再追加；`guard()` 的 deadline `Limit` 只中断后续块并保留部分结果；text-capped 页不再计入 `parse_pdf.coverage.pages_ok`。
+- **报告**：[RELIABILITY 说明](fixtures/acceptance/phase3/RELIABILITY.md) · [离线重放](fixtures/acceptance/phase3/repair-replay.json) · [可靠性快照](fixtures/acceptance/phase3/reliability.json) · [5 次 PDF](fixtures/acceptance/phase3/document-runs.json) · [live 抽样](fixtures/acceptance/phase3/live-round.json)。
+- **回归**：`pytest -q` **254 项可运行测试通过**（252 项不含 `test_documents.py`，另 2 项该文件的非超长参数用例；4 个超长参数用例受 Windows `PYTEST_CURRENT_TEST` 32767 字符限制）。研究片段检索、Phase 1 决策与 Phase 2 记忆测试均未回退。
+
+## 2026-11-29 Phase 2 记忆完整性
+
+本轮只修记忆层：解决证据、修正分类、证据集哈希、latest+deepest 选择；不改 Phase 1 证据契约、可靠性/PDF、安静轮/expansion 或探索 UX。
+
+- **解决溯源**：`StateRq.resolved_fact_ids`；`build_state_impl` 只接受 `prior_state.open_questions` 中、且引用本 run 该 RQ supported facts、且 coverage > 0 的 resolution；`resolve_question` 写入 evidence JSON；否则 `state_rejected`（not_in_prior_state / no_resolution_evidence / invalid_fact / zero_coverage / not_open）。
+- **修正分类**：`memory.py` 的 `evidence_key` + `candidates`；genuine 仅 decision/priority/relevance/rule/fact 且有新证据；card/gap 只记 `wording`/`drift`；同证据结构变化和深度回退记 `drift`；brief 分为“认识变化/措辞更新/重分析漂移”。
+- **最新且最深**：storage 统一 selector，同版本 depth 优先、跨 paper_key `depth → 最新版本 → 最新 run`；library/matrix/history/prior/reuse/meetings 使用；corrections 对深度回退跳过 genuine。
+- **离线审计（Phase 1 库）**：memory audit 检出 1 条无证据 resolved（`670960fe` rq3）与 4 个 depth regression；reclassify 得到 `wording` 7 / `drift` 10，human labels 保留不改。
+- **定向两轮 live**：S2 工具使用主题，`max_requests=12`、`max_cost=0.05`；两轮 11+11 请求、$0.01696 + $0.01433；resolved 0、第一轮 8 条全部 `wording`、第二轮无新增；IntentMiner 的 library/prior 仍选 fulltext（不被后来 abstract 覆盖）。
+- **报告**：[MEMORY.md](fixtures/acceptance/phase2/MEMORY.md)。
+- **回归**：`pytest -q` 225 项通过（另有 4 个超长参数用例受 Windows `PYTEST_CURRENT_TEST` 32767 字符限制，无法在本机运行）。
+
+## 2026-11-29 Phase 1 证据契约 v2
+
+本轮在 Phase 0 冻结标签上做同标签复测；只改证据契约，不改记忆/修正语义、可靠性/PDF、安静轮/expansion 或探索 UX。
+
+- **契约**：`Topic.scope_contracts`（按 rq_id 的 central_concept / allowed_adjacent / excluded_families / central_rules）；`Verification.scope`（core/adjacent/unrelated/insufficient）与 `counter`（反证）；`contract.py` 做 scope_key、excluded-family 短语 cap、central rule 审计和确定性决策。`decision` 保留最终动作，新增 `relatedness`/`gate_status`/`recommendation{action,depth,abstract_only,basis}`。
+- **兼容**：scope 不进入 `question_key`；旧 topic/旧结果仍可见。只有配置了 ScopeContract 的 RQ 走新逻辑；PRM fixture/holdout 保持 legacy 路径。
+- **复测**：S1/S2/S3 的 13 个开发 case（18 个 run）用新 scope 重跑；fixture/holdout 的 PRM 主题不加 scope，其中 AlphaMath fulltext、MASPRM、Tree of Thoughts 用新代码重跑，其余保留 Phase 0 结果作 no-regression。21 个 run / 79 次请求 / **$0.1230**。
+- **主要指标（Phase 0 → Phase 1）**：include 严格精确率 **7/13 = 53.8% → 8/8 = 100%**；硬条件假阳性 **3/13 = 23.1% → 0/10 = 0%**；推荐一致率 **11/20 = 55.0% → 19/22 = 86.4%**；同输入重跑 decision **2/4 → 4/4**；include 召回率 8/9（唯一 miss 是 `s2-looking-not-picking` 的 abstract-only review，不是误报）；new FP 0、regressed TP 0；relatedness core/非-core 13/13，精确文字 6/13（adjacent 与 unrelated 措辞差异）。
+- **修复的误报**：ResKV、LoomKV、IntentMiner（fulltext + abstract）、LUDIUS、“Fixed or Deleted?” 全部不再 include；ResKV R1.2 降为 unknown，LoomKV/Fixed R1.2 为 violated。
+- **报告**：[DIFF.md](fixtures/acceptance/phase1/DIFF.md) · [Phase 1 复现](fixtures/acceptance/phase1/README.md) · [Phase 1 指标](fixtures/acceptance/phase1/report.json)。
+- **已知限制**：SparDA 前两次因模型 JSON 格式失败（`json_invalid` / `supersedes` 位置错误），第三次成功；Phase 3 的 schema/可靠性工作仍需处理。22 个案例不构成统计显著结论。
+- **回归**：`pytest -q` 207 项通过（另有 4 个超长参数用例受 Windows `PYTEST_CURRENT_TEST` 32767 字符限制，无法在本机运行）。
+
+## 2026-11-29 Phase 0 验收基线
+
+本轮只做观测与测量，不改提示词、`decide()`、修正语义、planner、`expansion`、深度优先级或 UI。
+
+- **案例**：冻结 22 个案例 / 30 条运行观测，来自 acceptance、fixture、holdout 三个验收库；含 4 篇已知误报（LoomKV、IntentMiner、LUDIUS、“Fixed or Deleted?”）与新增 AI 首标误报候选 ResKV。
+- **定向补跑**：8 次 fresh retry，56 次请求，7 次非 ok，**$0.1084**；每次补跑前删除目标版本 `stage_checkpoint`，原始验收库未修改。
+- **三类标签**：relatedness（core/adjacent/unrelated）、硬条件（R*/X* 分开语义）、推荐（include/review/skip）分别标注；17 条模型修正逐条标 genuine/wording/false。标签由 Claude 初标、用户整体确认。
+- **主要指标**：include 严格精确率 **7/13 = 53.8%**；仅 relatedness 精确率 7/13；召回率 7/7（2 个系统 error、无 decision 的案例不计入）；硬条件假阳性 **3/13 = 23.1%**（ResKV R1.2、LoomKV R1.2、Fixed R1.2）；推荐一致率 11/20（2 个系统无 decision 的案例不计入）；同输入重跑 decision 2/4、gate 12/13、depth 4/4；修正 genuine 2 / wording 14 / false 1；安静轮 2 轮 / 28 请求 / $0.0536 / 17 条修正；全文→摘要回退 1（IntentMiner 2512.14166v3，后续 fresh retry 已恢复 fulltext）。
+- **埋点**：schema v10 新增 `model_responses`（原始响应、失败分类、截断标记）；`parse_pdf` 增加 ok/error/cancelled、页数、字节、SHA-256、耗时；`run_posture` 记录 fresh/new_base/new_expanded/task_read；`evaluate` 新增 `freeze/snapshot/baseline/rerun/responses`。
+- **报告**：[BASELINE.md](fixtures/acceptance/BASELINE.md) · [协议与复现](fixtures/acceptance/README.md) · [机器可读指标](fixtures/acceptance/report-2026-11-29.json)。
+- **回归**：`pytest -q` 187 项通过（另有 4 个超长参数用例受 Windows `PYTEST_CURRENT_TEST` 32767 字符限制，无法在本机运行）。
+
 ## 2026-11-28 接手后的复测与修复
 
 本节记录当前代码的真实结果，运行数据库位于已忽略的 `data/`，事件轨迹已导出到 `traces/`。模型为官方 `deepseek-flash`，论文 PDF 为 arXiv 官方版本。

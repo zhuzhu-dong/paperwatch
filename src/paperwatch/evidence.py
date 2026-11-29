@@ -6,8 +6,10 @@ import re
 import sqlite3
 import sys
 import tempfile
+import time
 import unicodedata
 from contextlib import closing
+from dataclasses import dataclass
 from pathlib import Path
 
 from .discovery import fixture_dir
@@ -136,20 +138,73 @@ def snippet(chunk, tokens):
     return begin, end
 
 
+@dataclass(frozen=True)
+class PageSet:
+    """Parsed pages plus the coverage details of a partial extraction."""
+    pages: tuple[str, ...]
+    failed: tuple[int, ...] = ()
+    text_capped: bool = False
+    total: int = 0
+
+
 async def fetch_pages(gateway, paper):
     root = fixture_dir() if gateway.use_fixture else None
     pdf = None
+    source = "arxiv"
     if root is not None:
         path = root / (paper.version.replace("/", "_") + ".pdf")
         if path.is_file():
             with path.open("rb") as handle:
                 pdf = handle.read(20_000_001)
+            source = "fixture"
             gateway.event("get_fulltext", status="fixture", version=paper.version)
     if pdf is None:
         pdf = await gateway.source(f"https://arxiv.org/pdf/{paper.version}", 20_000_000,
                                    {"application/pdf"}, "get_fulltext")
-    gateway.event("parse_pdf", status="started", version=paper.version)
-    return await extract_pages(pdf, Path(gateway.store.path).resolve().parent, min(30, gateway.remaining()))
+    digest = hashlib.sha256(pdf).hexdigest()
+    gateway.event("parse_pdf", status="started", version=paper.version, source=source)
+    started = time.monotonic()
+
+    def parsed(status, **extra):
+        gateway.event("parse_pdf", status=status, version=paper.version, source=source,
+                      bytes=len(pdf), sha256=digest,
+                      elapsed_ms=round((time.monotonic() - started) * 1000), **extra)
+
+    try:
+        page_set = await extract_pages(pdf, Path(gateway.store.path).resolve().parent,
+                                       min(30, gateway.remaining()))
+    except asyncio.CancelledError:
+        parsed("cancelled")
+        raise
+    except Exception as exc:
+        parsed("error", reason=str(exc)[:200])
+        raise
+    pages_ok = sum(1 for page in page_set.pages if page.strip())
+    parsed("ok", pages=len(page_set.pages), failed_pages=list(page_set.failed),
+           text_capped=page_set.text_capped,
+           coverage={"pages_ok": pages_ok, "pages_total": page_set.total})
+    if page_set.failed or page_set.text_capped:
+        gateway.event("fulltext_partial", version=paper.version,
+                      failed_pages=list(page_set.failed),
+                      text_capped=page_set.text_capped,
+                      pages_total=page_set.total)
+    return list(page_set.pages)
+
+
+def parse_pages(raw):
+    """Accept the v2 worker payload or the legacy list of page strings."""
+    if isinstance(raw, dict):
+        pages = raw.get("pages") or []
+        failed = tuple(item.get("index") for item in raw.get("failed") or []
+                       if isinstance(item, dict) and isinstance(item.get("index"), int))
+        text_capped = bool(raw.get("text_capped"))
+        total = int(raw.get("total_pages") or len(pages))
+    elif isinstance(raw, list):
+        pages, failed, text_capped, total = raw, (), False, len(raw)
+    else:
+        raise ToolError("PDF extraction failed")
+    return PageSet(tuple(normalize(page) for page in pages), failed,
+                   text_capped, total)
 
 
 async def extract_pages(pdf, directory, timeout=30):
@@ -186,4 +241,5 @@ async def extract_pages(pdf, directory, timeout=30):
                 if process.returncode is None:
                     process.kill()
                     await process.wait()
-        return [normalize(page) for page in json.loads(result.read_text(encoding="utf-8"))]
+        raw = json.loads(result.read_text(encoding="utf-8"))
+        return parse_pages(raw)

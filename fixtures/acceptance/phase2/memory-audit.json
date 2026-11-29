@@ -1,0 +1,75 @@
+{
+  "states": {
+    "total": 15,
+    "resolved": 1,
+    "unproven": [
+      {
+        "run": "670960fecd0a4893a5f5e07c2778296a",
+        "rq_id": "rq3",
+        "questions": [
+          "What methods improve LLM agents' reliability in multi-step tool-use workflows?"
+        ]
+      }
+    ],
+    "legacy": [
+      {
+        "run": "670960fecd0a4893a5f5e07c2778296a",
+        "rq_id": "rq3"
+      }
+    ]
+  },
+  "corrections": {
+    "card": 10,
+    "gap": 5,
+    "priority": 1,
+    "relevance": 1,
+    "review": 2,
+    "wording": 8
+  },
+  "depth_regressions": [
+    {
+      "topic": "386c32f59aa4463aa800806dd062f0d8",
+      "version": "2607.29591v2",
+      "levels": [
+        "fulltext",
+        "fulltext",
+        "abstract",
+        "abstract"
+      ]
+    },
+    {
+      "topic": "386c32f59aa4463aa800806dd062f0d8",
+      "version": "2611.32954v1",
+      "levels": [
+        "fulltext",
+        "fulltext",
+        "fulltext",
+        "abstract",
+        "abstract"
+      ]
+    },
+    {
+      "topic": "757acdd811924c468429d2bce7a53989",
+      "version": "2611.29162v2",
+      "levels": [
+        "abstract",
+        "fulltext",
+        "fulltext",
+        "abstract",
+        "abstract"
+      ]
+    },
+    {
+      "topic": "a2334632667b49038a7b101da8fc1671",
+      "version": "2512.14166v3",
+      "levels": [
+        "fulltext",
+        "abstract",
+        "fulltext",
+        "fulltext",
+        "abstract",
+        "abstract"
+      ]
+    }
+  ]
+}

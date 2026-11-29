@@ -2,7 +2,8 @@ import re
 
 from .domain import READING_FIELDS, MatrixCheck, MatrixDraft
 from .research import reserve
-from .storage import current_questions, paper_key, question_key, reading_present
+from .storage import (current_questions, paper_key, question_key, reading_level,
+                      reading_present)
 from .tools import Auth, ToolError
 
 MATRIX_SCHEMA = 1
@@ -33,16 +34,24 @@ def cells(reading):
 
 
 def supported_rqs(result):
-    return {match.get("id") for match in result.get("relevance", [])
-            if isinstance(match, dict) and match.get("verdict") == "supported"}
+    relatedness = result.get("relatedness") or {}
+    relevant = {match.get("id") for match in result.get("relevance", [])
+                if isinstance(match, dict) and match.get("verdict") == "supported"}
+    if not relatedness:
+        return relevant
+    return {rq_id for rq_id, relation in relatedness.items()
+            if relation == "core" or (relation == "legacy" and rq_id in relevant)}
 
 
 def row_for(result, role, reading=None, run=None):
     paper = result.get("paper") or {}
     card = reading if reading is not None else result.get("reading")
+    recommendation = result.get("recommendation") or {}
     return {"version": paper.get("version"), "title": paper.get("title", ""),
             "role": role, "decision": result.get("decision"),
-            "priority": result.get("priority"), "run": run, "cells": cells(card)}
+            "priority": result.get("priority"), "run": run, "cells": cells(card),
+            "relatedness": result.get("relatedness"),
+            "abstract_only": recommendation.get("abstract_only")}
 
 
 def missing_fields(row):
@@ -98,19 +107,22 @@ def assemble(topic, rows, history_rows, snapshot):
         selected = (current + history)[:MAX_ROWS]
         related = [row for row in verified
                    if question.rq_id in supported_rqs(row["result"])]
+        abstract_related = sum(
+            (row["result"].get("reading") or {}).get("level") == "abstract"
+            for row in related)
+        status = ("no_papers" if not selected and not abstract_related else
+                  "abstract_only" if not selected else
+                  "single" if len(selected) == 1 else "unavailable")
         question_entry = {
             "rq_id": question.rq_id,
             "text": question.text,
-            "status": "no_papers" if not selected else
-                      "single" if len(selected) == 1 else "unavailable",
+            "status": status,
             "coverage": {
                 "fulltext": len(selected),
                 "findings": sum(row["role"] == "finding" for row in selected),
                 "seeds": sum(row["role"] == "seed" for row in selected),
                 "history": sum(row["role"] == "history" for row in selected),
-                "abstract_related": sum(
-                    (row["result"].get("reading") or {}).get("level") == "abstract"
-                    for row in related),
+                "abstract_related": abstract_related,
                 "without_card": sum(not reading_present(row["result"].get("reading"))
                                     for row in related),
                 "missing_fields": {row["version"]: missing_fields(row)
@@ -122,19 +134,20 @@ def assemble(topic, rows, history_rows, snapshot):
         }
         questions.append(question_entry)
 
+    current_versions = {row["version"] for row in fulltext}
+    history_versions = {item["version"] for item in history_rows}
+    fulltext_versions = current_versions | history_versions
     band = {}
     for row in abstract:
         version = (row["result"].get("paper") or {}).get("version")
-        if version and version not in band:
+        if version and version not in band and version not in fulltext_versions:
             band[version] = row_for(row["result"], "abstract")
     abstract_band = sorted(band.values(),
                            key=lambda row: (rank.get(row["decision"], 3),
                                             row["version"] or ""))
 
-    current_versions = {row["version"] for row in fulltext}
-    history_versions = {item["version"] for item in history_rows}
     coverage = {
-        "fulltext": len(current_versions | history_versions),
+        "fulltext": len(fulltext_versions),
         "findings": sum(row["result"].get("origin") != "seed" for row in fulltext),
         "seeds": sum(row["result"].get("origin") == "seed" for row in fulltext),
         "history": len(history_versions),
@@ -447,6 +460,8 @@ async def synthesize(gateway, question, rows, version_results, coverage):
 
 def rq_status(entry):
     if not entry["rows"]:
+        if (entry.get("coverage") or {}).get("abstract_related"):
+            return "abstract_only"
         return "no_papers"
     if len(entry["rows"]) == 1:
         return "single"
@@ -486,16 +501,19 @@ def _fact_index(matrix, version_results):
     return index
 
 
-async def build(gateway, store, run, topic, topic_id, snapshot, abstract_only=False):
+async def build(gateway, store, run, topic, topic_id, snapshot, abstract_only=False,
+                scope_key=None):
     cancel = store.rows("SELECT cancel FROM runs WHERE id=?", (run,))
     if cancel and cancel[0]["cancel"]:
         return None
     rows = store.results(run)
     survey_key = question_key(current_questions(topic))
     exclude_keys = {paper_key(row["version"]) for row in rows
-                    if reading_present(row["result"].get("reading"))}
+                    if reading_level(row["result"]) == "fulltext"
+                    and reading_present(row["result"].get("reading"))}
     history_rows = store.reading_history(topic_id, topic, survey_key,
-                                         exclude_keys, limit=HISTORY_LIMIT)
+                                         exclude_keys, limit=HISTORY_LIMIT,
+                                         scope_key=scope_key)
     matrix = assemble(topic, rows, history_rows, snapshot)
     matrix["run"] = run
     version_results = {row["version"]: row["result"] for row in rows
@@ -520,7 +538,7 @@ async def build(gateway, store, run, topic, topic_id, snapshot, abstract_only=Fa
 
     counts = {status: sum(entry["status"] == status for entry in matrix["questions"])
               for status in ("compared", "insufficient", "unavailable",
-                             "single", "no_papers")}
+                             "single", "abstract_only", "no_papers")}
     matrix["summary"] = {
         "questions": len(matrix["questions"]),
         "counts": counts,
