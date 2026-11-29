@@ -1,5 +1,7 @@
 # PaperWatch
 
+[English user guide](README.en.md) · 工作台支持在登录页或「设置 → 语言」切换简体中文和 English。登录后保存的语言也适用于后台定时任务。
+
 PaperWatch 监测 arXiv 上与指定研究问题相关的论文。模型从摘要提出调查缺口，按需检索全文，由独立调用核查原文，再生成含引文和历史差异的阅读简报。
 
 当前完成度、与 `DESIGN.md` 的差异、真实运行记录和后续优先级见 [开发进度与接手说明](DEVELOPMENT.md)。

@@ -68,12 +68,15 @@ def test_deadline_snapshot_dedup_reopen_and_limit(project):
     assert empty["content"] == {"topic_name": first["content"]["topic_name"], "papers": [], "summary": "本期没有新增推荐。"}
 
 
-def test_real_timer_and_api(project):
+@pytest.mark.parametrize("locale,summary", [("zh-CN", "本期推荐 1 篇。其中 1 篇仅摘要级证据。"),
+                                           ("en", "Recommended papers and materials: 1. Items with abstract-only evidence: 1.")])
+def test_real_timer_and_api(project, locale, summary):
     path, _, _, ids = project
     root = "/api/topics/" + ids["topic_id"] + "/meeting-briefs"
     now = datetime.now(UTC)
     paper(project, "2401.00001v1", when=now)
     with TestClient(create_app(path, require_login=False)) as c:
+        assert c.put("/api/account/language", json={"language": locale}).is_success
         assert c.post(root, json={"due": "2040-01-01T16:00"}).status_code == 422
         assert c.post(root, json={"due": (now-timedelta(seconds=1)).isoformat()}).status_code == 422
         payload = {"due": (now+timedelta(seconds=2)).isoformat(), "max_papers": 2}
@@ -85,6 +88,7 @@ def test_real_timer_and_api(project):
             if issue["delivered"]:
                 break
             time.sleep(.2)
+        assert issue["content"]["summary"] == summary
         assert issue["content"]["papers"][0]["version"] == "2401.00001v1"
         assert c.request("DELETE", root+"/"+identifier, json={}).status_code == 409
         future = c.post(root, json={"due": (now+timedelta(days=2)).isoformat()}).json()

@@ -131,6 +131,7 @@ class Store:
         with self.transaction() as db:
             db.execute("PRAGMA journal_mode=WAL")
             db.executescript("""
+                CREATE TABLE IF NOT EXISTS workspace_language(id INTEGER PRIMARY KEY CHECK(id=1), language TEXT NOT NULL CHECK(language IN ('zh-CN', 'en')));
                 CREATE TABLE IF NOT EXISTS document_queue(document TEXT PRIMARY KEY REFERENCES documents(id) ON DELETE CASCADE,topic TEXT,revision TEXT,budget TEXT);
                 CREATE TABLE IF NOT EXISTS revisions(
                     id TEXT PRIMARY KEY, topic TEXT, config TEXT);

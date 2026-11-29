@@ -4,6 +4,7 @@ import time
 from datetime import UTC, datetime
 from decimal import ROUND_CEILING, Decimal
 
+from .i18n import tr
 from . import contract, memory
 from .discovery import discover, exact, fixtures, query_key, query_text, run_queries
 from .domain import (READING_FIELDS, Paper, PlannerQuery, StateDraft, TopicDraft)
@@ -36,11 +37,11 @@ class Application:
         active = self.store.rows("SELECT id,topic,mode FROM runs WHERE status='running'")
         if active:
             if active[0]["mode"] == "topic_qa":
-                raise Busy("课题问答进行中")
+                raise Busy(tr("课题问答进行中"))
             if active[0]["mode"] == "document_analysis":
-                raise Busy("笔记分析进行中")
+                raise Busy(tr("笔记分析进行中"))
             if active[0]["topic"] != topic_id:
-                raise Busy("另一个课题正在运行，请稍后重试")
+                raise Busy(tr("另一个课题正在运行，请稍后重试"))
             return active[0]["id"]
         model = Model.from_env()
         run = new_id()
@@ -1065,8 +1066,7 @@ async def build_state_impl(store, gateway, run, topic, topic_id, survey_key, cor
             result = entry["result"]
             if rq_id in version_rqs.get(entry["version"], []):
                 changes.append({"kind": "new",
-                                "text": f"新增核查 {entry['version']}"
-                                        f"（{result.get('decision') or '—'}）"})
+                                "text": tr("新增核查 {0}（{1}）", entry['version'], result.get('decision') or '—')})
         for correction in corrections:
             kind = correction["kind"]
             if kind not in memory.GENUINE_KINDS:
@@ -1199,7 +1199,7 @@ async def build_state_impl(store, gateway, run, topic, topic_id, survey_key, cor
                 gateway.event("open_questions_truncated", rq_id=rq_id,
                               dropped=len(merged) - 6)
             state["open_questions"] = merged[:6]
-            state["changes"] = ([{"kind": "converged", "text": f"已解决：{text}"[:300]}
+            state["changes"] = ([{"kind": "converged", "text": tr("已解决：{0}", text)[:300]}
                                  for text in resolved]
                                 + state["changes"]
                                 + [{"kind": change.kind, "text": change.text}
@@ -1385,16 +1385,16 @@ def brief(store, run):
             entry["version"] for entry in store.reading_history(
                 state["topic"], topic, question_key(current_questions(topic)),
                 limit=8, scope_key=contract.scope_key(topic))}
-    status_label = {"completed": "完成", "partial": "部分完成", "error": "失败",
-                    "cancelled": "已停止", "interrupted": "中断", "running": "运行中"}
-    decision_label = {"include": "推荐阅读", "review": "待复核", "skip": "未推荐"}
-    field_label = {"method": "方法", "contribution": "贡献", "baseline": "基线",
-                   "metric": "指标", "limitation": "局限"}
-    reading_label = {"verified": "已核实", "unsupported": "未核实（未获支持）",
-                     "uncited": "未核实（未引用）", "abstract_only": "摘要级未核实"}
-    comparison_label = {"compared": "已比较", "no_baseline": "无历史快照",
-                        "no_match": "有界检索无有效对照", "insufficient": "证据不足",
-                        "not_applicable": "不适用"}
+    status_label = {"completed": tr("完成"), "partial": tr("部分完成"), "error": tr("失败"),
+                    "cancelled": tr("已停止"), "interrupted": tr("中断"), "running": tr("运行中")}
+    decision_label = {"include": tr("推荐阅读"), "review": tr("待复核"), "skip": tr("未推荐")}
+    field_label = {"method": tr("方法"), "contribution": tr("贡献"), "baseline": tr("基线"),
+                   "metric": tr("指标"), "limitation": tr("局限")}
+    reading_label = {"verified": tr("已核实"), "unsupported": tr("未核实（未获支持）"),
+                     "uncited": tr("未核实（未引用）"), "abstract_only": tr("摘要级未核实")}
+    comparison_label = {"compared": tr("已比较"), "no_baseline": tr("无历史快照"),
+                        "no_match": tr("有界检索无有效对照"), "insufficient": tr("证据不足"),
+                        "not_applicable": tr("不适用")}
     mode = topic.mode if topic else "unknown"
     requests = store.rows("SELECT cost,status FROM requests WHERE run=?", (run,))
     cost = sum((Decimal(row["cost"]) for row in requests), Decimal(0))
@@ -1412,32 +1412,44 @@ def brief(store, run):
     base_queries = [item for item in discovery if item["origin"] == "base"]
     expanded_queries = [item for item in discovery if item["origin"] == "expanded"]
 
-    lines = ["# PaperWatch 阅读简报", "",
-             f"研究模式：{mode} · 运行状态：{status_label.get(state['status'], state['status'])}",
+    lines = [tr("# PaperWatch 阅读简报"), "",
+             tr("研究模式：{0} · 运行状态：{1}", mode, status_label.get(state['status'], state['status'])),
              ""]
     if questions:
-        lines.extend(["研究问题：", *[f"- {markdown(q['rq_id'])} · {markdown(q['text'])}"
+        lines.extend([tr("研究问题："), *[f"- {markdown(q['rq_id'])} · {markdown(q['text'])}"
                                      for q in questions], ""])
     lines.extend([
-        f"本轮候选 {len(findings) + len(pending)} 篇：已核查 {len(findings)} 篇，其中推荐阅读 "
-        f"{counts['include']}（高价值 {high}）、待复核 {counts['review']}、未推荐 "
-        f"{counts['skip']}；未核查 {len(pending)} 篇，其中延期 "
-        f"{sum(row['status'] == 'deferred' for row in pending)}、失败 "
-        f"{sum(row['status'] == 'error' for row in pending)}。",
-        f"来源覆盖：固定查询 {len(base_queries)} 条、扩展查询 {len(expanded_queries)} 条，"
-        f"扩展独有候选 {len(unique_expanded)} 篇。历史快照 {snapshot_size} 条事实。",
-        f"成本 ${cost} · 模型请求 {len(requests)} 次 · 起止 {durations['started']} 至 "
-        f"{durations['ended'] or '—'}。",
+        tr("本轮候选 {0} 篇：已核查 {1} 篇，其中推荐阅读 {2}（高价值 {3}）、待复核 {4}、未推荐 {5}；未核查 {6} 篇，其中延期 {7}、失败 {8}。",
+            len(findings) + len(pending),
+            len(findings),
+            counts['include'],
+            high,
+            counts['review'],
+            counts['skip'],
+            len(pending),
+            sum((row['status'] == 'deferred' for row in pending)),
+            sum((row['status'] == 'error' for row in pending))),
+        tr("来源覆盖：固定查询 {0} 条、扩展查询 {1} 条，扩展独有候选 {2} 篇。历史快照 {3} 条事实。",
+            len(base_queries),
+            len(expanded_queries),
+            len(unique_expanded),
+            snapshot_size),
+        tr("成本 ${0} · 模型请求 {1} 次 · 起止 {2} 至 {3}。",
+            cost,
+            len(requests),
+            durations['started'],
+            durations['ended'] or '—'),
     ])
     survey = question_key({q["rq_id"]: q for q in questions}) if questions else None
     task_counts = ({row["state"]: row["n"] for row in store.rows(
         "SELECT state,COUNT(*) AS n FROM tasks WHERE topic=? AND question_key=? "
         "GROUP BY state", (state["topic"], survey))} if survey else {})
     if task_counts.get("pending") or task_counts.get("active"):
-        lines.append(f"待办任务：待执行 {task_counts.get('pending', 0)}、进行中 "
-                     f"{task_counts.get('active', 0)}、已完成 "
-                     f"{task_counts.get('done', 0)}、已放弃 "
-                     f"{task_counts.get('dropped', 0)}。")
+        lines.append(tr("待办任务：待执行 {0}、进行中 {1}、已完成 {2}、已放弃 {3}。",
+            task_counts.get('pending', 0),
+            task_counts.get('active', 0),
+            task_counts.get('done', 0),
+            task_counts.get('dropped', 0)))
 
     def card_fields(reading):
         fields = reading.get("fields") if isinstance(reading, dict) else None
@@ -1458,24 +1470,29 @@ def brief(store, run):
                     for field in card_fields(row["result"]["reading"]).values()
                     if isinstance(field, dict) and field.get("text")
                     and field.get("status") in {"unsupported", "uncited"})
-        lines.append(f"阅读卡片：全文 {len(fulltext)} 篇（卡片级已核实 {complete}）、"
-                     f"摘要级 {len(abstract)} 篇；全文卡片未核实字段 {loose} 个。")
+        lines.append(tr("阅读卡片：全文 {0} 篇（卡片级已核实 {1}）、摘要级 {2} 篇；全文卡片未核实字段 {3} 个。",
+            len(fulltext),
+            complete,
+            len(abstract),
+            loose))
     if matrix:
         summary = matrix.get("summary") or {}
         matrix_counts = summary.get("counts") or {}
         lines.append(
-            f"横向比较：{summary.get('questions', 0)} 个 RQ"
-            f"（已比较 {matrix_counts.get('compared', 0)}、"
-            f"证据不足 {matrix_counts.get('insufficient', 0)}、"
-            f"不可用 {matrix_counts.get('unavailable', 0)}、"
-            f"单一 {matrix_counts.get('single', 0)}、"
-            f"无条目 {matrix_counts.get('no_papers', 0)}）；"
-            f"全文 {summary.get('fulltext', 0)} 篇"
-            f"（历史 {summary.get('history', 0)}，矩阵 {summary.get('rows', 0)} 行）、"
-            f"仅摘要 {summary.get('abstract', 0)} 篇。")
+            tr("横向比较：{0} 个 RQ（已比较 {1}、证据不足 {2}、不可用 {3}、单一 {4}、无条目 {5}）；全文 {6} 篇（历史 {7}，矩阵 {8} 行）、仅摘要 {9} 篇。",
+                summary.get('questions', 0),
+                matrix_counts.get('compared', 0),
+                matrix_counts.get('insufficient', 0),
+                matrix_counts.get('unavailable', 0),
+                matrix_counts.get('single', 0),
+                matrix_counts.get('no_papers', 0),
+                summary.get('fulltext', 0),
+                summary.get('history', 0),
+                summary.get('rows', 0),
+                summary.get('abstract', 0)))
     lines.extend([
         "",
-        "结论限于本轮已访问的证据和该课题历史；覆盖只代表观察到的返回窗口。",
+        tr("结论限于本轮已访问的证据和该课题历史；覆盖只代表观察到的返回窗口。"),
         "",
     ])
 
@@ -1484,19 +1501,18 @@ def brief(store, run):
         pages = dict.fromkeys(evidence["page_index"] + 1 for evidence in fact["evidence"]
                               if evidence["page_index"] is not None)
         if not pages:
-            return f"[摘要](https://arxiv.org/abs/{paper})"
-        return ", ".join(f"[第 {page} 页](https://arxiv.org/pdf/{paper}#page={page})"
+            return tr("[摘要](https://arxiv.org/abs/{0})", paper)
+        return ", ".join(tr("[第 {0} 页](https://arxiv.org/pdf/{1}#page={2})", page, paper, page)
                          for page in pages)
 
     def render_reading(reading, paper_version):
-        level = "全文" if reading.get("level") == "fulltext" else "摘要级"
-        lines.append(f"- 阅读卡片 · {level} · "
-                     f"{'已核实' if reading.get('verified') else '未全部核实'}")
+        level = tr("全文") if reading.get("level") == "fulltext" else tr("摘要级")
+        lines.append(tr("- 阅读卡片 · {0} · {1}", level, tr('已核实') if reading.get('verified') else tr('未全部核实')))
         fields = card_fields(reading)
         for name, label in field_label.items():
             field = fields.get(name)
             if not isinstance(field, dict) or not field.get("text"):
-                lines.append(f"  - {label} · 未提供")
+                lines.append(tr("  - {0} · 未提供", label))
                 continue
             line = (f"  - {label} · {markdown(field['text'])} · "
                     f"{reading_label.get(field.get('status'), field.get('status', '—'))}")
@@ -1530,37 +1546,37 @@ def brief(store, run):
             pages = stored.get("pages") or []
             quoted = quote(version, safe="/")
             if pages:
-                link = ", ".join(f"[第 {page} 页](https://arxiv.org/pdf/{quoted}#page={page})"
+                link = ", ".join(tr("[第 {0} 页](https://arxiv.org/pdf/{1}#page={2})", page, quoted, page)
                                  for page in pages)
             else:
-                link = f"[摘要](https://arxiv.org/abs/{quoted})"
+                link = tr("[摘要](https://arxiv.org/abs/{0})", quoted)
             links.append(f"{markdown(truncate(stored.get('statement', ''), 120))} · {link}")
         return links
 
     def matrix_cell(field, version):
         if not isinstance(field, dict) or not field.get("text"):
-            return "未提供"
+            return tr("未提供")
         text = markdown(truncate(field["text"], 90))
         if field.get("status") != "verified":
-            return text + "〔未核实〕"
+            return text + tr("〔未核实〕")
         pages = (field.get("pages") or [])[:2]
         if not pages:
             return text
         quoted = quote(version, safe="/")
         return text + " " + ", ".join(
-            f"[第 {page} 页](https://arxiv.org/pdf/{quoted}#page={page})" for page in pages)
+            tr("[第 {0} 页](https://arxiv.org/pdf/{1}#page={2})", page, quoted, page) for page in pages)
 
     def abstract_cell(field):
         if not isinstance(field, dict) or not field.get("text"):
-            return "未提供"
+            return tr("未提供")
         text = markdown(truncate(field["text"], 90))
-        return text if field.get("status") == "verified" else text + "〔未核实〕"
+        return text if field.get("status") == "verified" else text + tr("〔未核实〕")
 
     def matrix_row(row):
         version = row.get("version") or ""
         quoted = quote(version, safe="/")
         title = markdown(truncate(row.get("title") or version, 60))
-        role = {"finding": "发现", "seed": "种子", "history": "历史"}.get(row.get("role"), "—")
+        role = {"finding": tr("发现"), "seed": tr("种子"), "history": tr("历史")}.get(row.get("role"), "—")
         conclusion = decision_label.get(row.get("decision"), "—")
         cells_out = [f"[{title}](https://arxiv.org/abs/{quoted})", role, conclusion]
         cells_out += [matrix_cell((row.get("cells") or {}).get(name), version)
@@ -1568,59 +1584,62 @@ def brief(store, run):
         return "| " + " | ".join(cells_out) + " |"
 
     def render_matrix_rq(entry):
-        status = {"compared": "已比较", "insufficient": "证据不足",
-                  "unavailable": "综合不可用", "single": "仅 1 篇全文",
-                  "abstract_only": "仅摘要条目",
-                  "no_papers": "无全文条目"}.get(entry.get("status"), entry.get("status"))
-        lines.extend(["### 横向比较", "", f"- 状态 · {status}"])
+        status = {"compared": tr("已比较"), "insufficient": tr("证据不足"),
+                  "unavailable": tr("综合不可用"), "single": tr("仅 1 篇全文"),
+                  "abstract_only": tr("仅摘要条目"),
+                  "no_papers": tr("无全文条目")}.get(entry.get("status"), entry.get("status"))
+        lines.extend([tr("### 横向比较"), "", tr("- 状态 · {0}", status)])
         if entry.get("rows"):
-            lines.append("| 论文 | 角色 | 结论 | 方法 | 基线 | 指标 | 局限 |")
+            lines.append(tr("| 论文 | 角色 | 结论 | 方法 | 基线 | 指标 | 局限 |"))
             lines.append("| --- | --- | --- | --- | --- | --- | --- |")
             for row in entry["rows"]:
                 lines.append(matrix_row(row))
         else:
-            lines.append("- 本轮无全文核查论文，未生成表格。")
+            lines.append(tr("- 本轮无全文核查论文，未生成表格。"))
         synthesis = entry.get("synthesis") or {}
         titles = {row["version"]: row["title"] for row in entry.get("rows", [])}
         judgment = synthesis.get("judgment")
         if judgment:
             order = " → ".join(markdown(titles.get(version, version))
                                for version in judgment.get("reading_order", []))
-            lines.append(f"- 阅读判断 · 顺序：{order} · {markdown(judgment['rationale'])}")
+            lines.append(tr("- 阅读判断 · 顺序：{0} · {1}", order, markdown(judgment['rationale'])))
             for link in matrix_fact_links(judgment.get("fact_ids", [])):
-                lines.append(f"  - 依据 · {link}")
+                lines.append(tr("  - 依据 · {0}", link))
         if entry.get("status") == "compared" and not judgment:
-            lines.append("- 阅读判断 · 未形成可核查的阅读顺序；仅保留通过核查的差异/建议。")
+            lines.append(tr("- 阅读判断 · 未形成可核查的阅读顺序；仅保留通过核查的差异/建议。"))
         for delta in synthesis.get("deltas", []):
             names = " vs ".join(markdown(titles.get(version, version))
                                 for version in delta.get("paper_ids", []))
-            lines.append(f"- 跨论文差异（{field_label.get(delta['field'], delta['field'])}）· "
-                         f"{names} · {markdown(delta['rationale'])}")
+            lines.append(tr("- 跨论文差异（{0}）· {1} · {2}",
+                field_label.get(delta['field'], delta['field']),
+                names,
+                markdown(delta['rationale'])))
             for link in matrix_fact_links(delta.get("fact_ids", [])):
-                lines.append(f"  - 证据 · {link}")
+                lines.append(tr("  - 证据 · {0}", link))
         for advice in synthesis.get("advice", []):
-            lines.append(f"- 阅读建议 · {markdown(advice['text'])} · "
-                         f"适用条件 {markdown('；'.join(advice.get('conditions', [])))} · "
-                         f"未知 {markdown('；'.join(advice.get('unknowns', [])))}")
+            lines.append(tr("- 阅读建议 · {0} · 适用条件 {1} · 未知 {2}",
+                markdown(advice['text']),
+                markdown(tr('；').join(advice.get('conditions', []))),
+                markdown(tr('；').join(advice.get('unknowns', [])))))
             for link in matrix_fact_links(advice.get("fact_ids", [])):
-                lines.append(f"  - 依据 · {link}")
+                lines.append(tr("  - 依据 · {0}", link))
         for boundary in synthesis.get("boundaries", []):
-            lines.append(f"- 结论边界 · {markdown(boundary['text'])}")
+            lines.append(tr("- 结论边界 · {0}", markdown(boundary['text'])))
             for link in matrix_fact_links(boundary.get("fact_ids", [])):
-                lines.append(f"  - 依据 · {link}")
+                lines.append(tr("  - 依据 · {0}", link))
         if (synthesis.get("status") in {"unavailable", "insufficient"}
                 and not (judgment or synthesis.get("deltas") or synthesis.get("advice"))):
-            lines.append("- 综合状态 · 证据不足或模型综合不可用，仅展示确定性表格与边界。")
+            lines.append(tr("- 综合状态 · 证据不足或模型综合不可用，仅展示确定性表格与边界。"))
         lines.append("")
 
     def render_matrix_global(matrix_data):
-        lines.extend(["## 横向比较结论边界", "", "### 运行级边界", ""])
+        lines.extend([tr("## 横向比较结论边界"), "", tr("### 运行级边界"), ""])
         for boundary in matrix_data.get("boundaries", []):
             lines.append(f"- {markdown(boundary['text'])}")
         band = matrix_data.get("abstract_band") or []
         if band:
-            lines.extend(["", "### 仅摘要条目（不参与单元格比较）", "",
-                          "| 论文 | 结论 | 方法 | 贡献 |",
+            lines.extend(["", tr("### 仅摘要条目（不参与单元格比较）"), "",
+                          tr("| 论文 | 结论 | 方法 | 贡献 |"),
                           "| --- | --- | --- | --- |"])
             for row in band:
                 version = row.get("version") or ""
@@ -1633,52 +1652,54 @@ def brief(store, run):
                              f"{method} | {contribution} |")
         lines.append("")
 
-    termination_label = {"drained": "队列排空", "gap_resolved": "缺口已解",
-                         "coverage_sufficient": "覆盖充分", "budget": "预算/额度",
-                         "capacity": "单轮容量", "low_yield": "边际收益低",
-                         "completed": "完成", "cancelled": "已停止", "error": "错误"}
-    phase_label = {"start": "开跑", "after_screen": "初筛后", "after_deep": "深读后"}
+    termination_label = {"drained": tr("队列排空"), "gap_resolved": tr("缺口已解"),
+                         "coverage_sufficient": tr("覆盖充分"), "budget": tr("预算/额度"),
+                         "capacity": tr("单轮容量"), "low_yield": tr("边际收益低"),
+                         "completed": tr("完成"), "cancelled": tr("已停止"), "error": tr("错误")}
+    phase_label = {"start": tr("开跑"), "after_screen": tr("初筛后"), "after_deep": tr("深读后")}
 
-    state_label = {"high": "高", "medium": "中", "low": "低"}
+    state_label = {"high": tr("高"), "medium": tr("中"), "low": tr("低")}
 
     def render_states(state_rows):
-        lines.extend(["## 研究状态", ""])
+        lines.extend([tr("## 研究状态"), ""])
         for row in state_rows:
             data = row["state"]
             title = next((question["text"] for question in questions
                           if question["rq_id"] == row["rq_id"]), row["rq_id"])
             lines.append(f"### {markdown(row['rq_id'])} · {markdown(truncate(title, 120))}")
             if data.get("summary"):
-                lines.append(f"- 当前认识 · {markdown(data['summary'])}")
+                lines.append(tr("- 当前认识 · {0}", markdown(data['summary'])))
             else:
-                lines.append("- 当前认识 · 未生成摘要（仅确定性状态）")
+                lines.append(tr("- 当前认识 · 未生成摘要（仅确定性状态）"))
             coverage = data.get("coverage") or {}
             lines.append(
-                f"- 确信度 · {state_label.get(data.get('confidence'), data.get('confidence', '—'))}"
-                f" · 覆盖 {coverage.get('papers', 0)} 篇 / {coverage.get('facts', 0)} 条依据事实"
-                f" · 推荐 {coverage.get('include', 0)}、待复核 {coverage.get('review', 0)}、"
-                f"未推荐 {coverage.get('skip', 0)}")
+                tr("- 确信度 · {0} · 覆盖 {1} 篇 / {2} 条依据事实 · 推荐 {3}、待复核 {4}、未推荐 {5}",
+                    state_label.get(data.get('confidence'), data.get('confidence', '—')),
+                    coverage.get('papers', 0),
+                    coverage.get('facts', 0),
+                    coverage.get('include', 0),
+                    coverage.get('review', 0),
+                    coverage.get('skip', 0)))
             for question in (data.get("open_questions") or [])[:3]:
-                lines.append(f"- 未解 · {markdown(truncate(question, 160))}")
+                lines.append(tr("- 未解 · {0}", markdown(truncate(question, 160))))
             for change in (data.get("changes") or [])[:3]:
-                lines.append(f"- 本轮变化（{markdown(change.get('kind'))}）· "
-                             f"{markdown(truncate(change.get('text'), 160))}")
+                lines.append(tr("- 本轮变化（{0}）· {1}", markdown(change.get('kind')), markdown(truncate(change.get('text'), 160))))
         lines.append("")
 
     def render_corrections(correction_rows):
         titles = {row["result"]["paper"]["version"]: row["result"]["paper"]["title"]
                   for row in rows if row["status"] == "verified"}
         groups = (
-            ("### 认识变化（genuine）",
+            (tr("### 认识变化（genuine）"),
              [row for row in correction_rows if row["kind"] in memory.GENUINE_KINDS]),
-            ("### 措辞更新（wording）",
+            (tr("### 措辞更新（wording）"),
              [row for row in correction_rows if row["kind"] == "wording"]),
-            ("### 重分析漂移（drift）",
+            (tr("### 重分析漂移（drift）"),
              [row for row in correction_rows if row["kind"] == "drift"]),
         )
         if not any(items for _, items in groups):
             return
-        lines.extend(["## 本轮修正", ""])
+        lines.extend([tr("## 本轮修正"), ""])
         for heading, items in groups:
             if not items:
                 continue
@@ -1692,31 +1713,36 @@ def brief(store, run):
             lines.append("")
 
     def render_plans(plan_rows):
-        lines.extend(["## 调查路径", ""])
+        lines.extend([tr("## 调查路径"), ""])
         for plan_row in plan_rows:
             plan = plan_row["plan"]
             label = phase_label.get(plan_row["phase"], plan_row["phase"])
-            status = {"ok": "已规划", "unavailable": "规划不可用",
-                      "skipped": "跳过"}.get(plan.get("status"), plan.get("status"))
-            line = f"- 规划 · {label} · {status}"
+            status = {"ok": tr("已规划"), "unavailable": tr("规划不可用"),
+                      "skipped": tr("跳过")}.get(plan.get("status"), plan.get("status"))
+            line = tr("- 规划 · {0} · {1}", label, status)
             if plan.get("stop"):
-                line += f" · 决定 {markdown(plan['stop'])}"
+                line += tr(" · 决定 {0}", markdown(plan['stop']))
             if plan.get("rationale"):
                 line += f" · {markdown(truncate(plan['rationale'], 160))}"
             lines.append(line)
             for query in plan.get("queries", []):
                 family = f" · {markdown(query['family'])}" if query.get("family") else ""
-                note = " · 〔历史低收益，降权〕" if query.get("downweighted") else ""
-                lines.append(f"  - 扩展查询{family} · "
-                             f"{markdown(truncate(query.get('query', ''), 160))}{note} · "
-                             f"{markdown(truncate(query.get('rationale') or '', 120))}")
+                note = tr(" · 〔历史低收益，降权〕") if query.get("downweighted") else ""
+                lines.append(tr("  - 扩展查询{0} · {1}{2} · {3}",
+                    family,
+                    markdown(truncate(query.get('query', ''), 160)),
+                    note,
+                    markdown(truncate(query.get('rationale') or '', 120))))
         for row in store.rows("SELECT query,candidates,unique_candidates,screened,deep,"
                               "positive FROM run_query_yield WHERE run=? "
                               "ORDER BY positive DESC,candidates DESC", (run,)):
-            lines.append(f"- 查询收益 · {markdown(truncate(row['query'], 120))} · "
-                         f"候选 {row['candidates']} · 独有 {row['unique_candidates']} · "
-                         f"初筛 {row['screened']} · 深读 {row['deep']} · "
-                         f"推荐/复核 {row['positive']}")
+            lines.append(tr("- 查询收益 · {0} · 候选 {1} · 独有 {2} · 初筛 {3} · 深读 {4} · 推荐/复核 {5}",
+                markdown(truncate(row['query'], 120)),
+                row['candidates'],
+                row['unique_candidates'],
+                row['screened'],
+                row['deep'],
+                row['positive']))
         titles = {row["result"]["paper"]["version"]: row["result"]["paper"]["title"]
                   for row in rows if row["status"] == "verified"}
         for plan_row in plan_rows:
@@ -1725,21 +1751,25 @@ def brief(store, run):
                 quoted = quote(version, safe="/")
                 title = markdown(truncate(titles.get(version, version), 60))
                 parts = entry.get("parts") or {}
-                line = (f"- 深读排序 · [{title}](https://arxiv.org/abs/{quoted}) · "
-                        f"增益 {entry.get('gain')} / 成本 ${entry.get('cost')} · "
-                        f"focus {parts.get('focus', 0)} · probe {parts.get('probe', 0)} · "
-                        f"覆盖 {parts.get('coverage', 0)}")
+                line = (tr("- 深读排序 · [{0}](https://arxiv.org/abs/{1}) · 增益 {2} / 成本 ${3} · focus {4} · probe {5} · 覆盖 {6}",
+                    title,
+                    quoted,
+                    entry.get('gain'),
+                    entry.get('cost'),
+                    parts.get('focus', 0),
+                    parts.get('probe', 0),
+                    parts.get('coverage', 0)))
                 if parts.get("yield_penalty"):
-                    line += " · 低收益查询降权"
+                    line += tr(" · 低收益查询降权")
                 lines.append(line)
         terminated = store.rows("SELECT data FROM events WHERE run=? "
                                 "AND stage='run_terminated' ORDER BY id DESC LIMIT 1", (run,))
         if terminated:
             data = json.loads(terminated[0]["data"])
             reason = data.get("reason")
-            line = f"- 本轮终止 · {termination_label.get(reason, reason)}"
+            line = tr("- 本轮终止 · {0}", termination_label.get(reason, reason))
             if data.get("detail"):
-                line += f"（{markdown(data['detail'])}）"
+                line += tr("（{0}）", markdown(data["detail"]))
             lines.append(line)
         lines.append("")
 
@@ -1762,22 +1792,27 @@ def brief(store, run):
         recommendation = result.get("recommendation") or {}
         depth = recommendation.get("depth") or (result.get("reading") or {}).get("level")
         shown_relations = {rq: rel for rq, rel in relatedness.items() if rel != "legacy"}
-        relation_text = (" · 关联 " + ", ".join(
+        relation_text = (tr(" · 关联 ") + ", ".join(
             f"{rq}:{rel}" for rq, rel in shown_relations.items())) if shown_relations else ""
         depth_text = ""
         if depth:
-            depth_text = f" · 推荐深度 {depth}"
+            depth_text = tr(" · 推荐深度 {0}", depth)
             if recommendation.get("abstract_only"):
-                depth_text += "（仅摘要，未读全文）"
+                depth_text += tr("（仅摘要，未读全文）")
         lines.extend([f"### [{title}](https://arxiv.org/abs/{quoted})", "",
-                      f"{version} · {decision_label.get(result.get('decision'), '—')} · "
-                      f"优先级 {result.get('priority') or '—'} · "
-                      f"证据 {result.get('evidence_status') or '—'} · "
-                      f"RQ {', '.join(rq_ids) or '—'}{relation_text}{depth_text}", ""])
+                      tr("{0} · {1} · 优先级 {2} · 证据 {3} · RQ {4}{5}{6}",
+                          version,
+                          decision_label.get(result.get('decision'), '—'),
+                          result.get('priority') or '—',
+                          result.get('evidence_status') or '—',
+                          ', '.join(rq_ids) or '—',
+                          relation_text,
+                          depth_text), ""])
         for source in result.get("discovery_sources", []):
-            lines.append(f"- 发现来源 · {markdown(source['origin'])} · "
-                         f"{markdown(', '.join(source['rq_ids']) or '—')} · "
-                         f"{markdown(source['query'])}")
+            lines.append(tr("- 发现来源 · {0} · {1} · {2}",
+                markdown(source['origin']),
+                markdown(', '.join(source['rq_ids']) or '—'),
+                markdown(source['query'])))
         reading = result.get("reading")
         if isinstance(reading, dict) and any(
                 isinstance(field, dict) and field.get("text")
@@ -1786,24 +1821,28 @@ def brief(store, run):
             lines.append("")
         if ((reading or {}).get("level") == "abstract"
                 and version in fulltext_versions):
-            lines.append("- 本 run 为摘要级；同版本历史全文卡可用")
-        lines.extend([f"阅读理由 · {markdown(result.get('reason', ''))}", ""])
+            lines.append(tr("- 本 run 为摘要级；同版本历史全文卡可用"))
+        lines.extend([tr("阅读理由 · {0}", markdown(result.get('reason', ''))), ""])
         if recommendation:
-            lines.append(f"- 推荐详情 · {recommendation.get('action') or '—'} · "
-                         f"{recommendation.get('depth') or '—'}"
-                         f"{'（仅摘要）' if recommendation.get('abstract_only') else ''}")
+            lines.append(tr("- 推荐详情 · {0} · {1}{2}",
+                recommendation.get('action') or '—',
+                recommendation.get('depth') or '—',
+                tr('（仅摘要）') if recommendation.get('abstract_only') else ''))
         for rq_id, relation in relatedness.items():
             if relation not in {"core", "legacy"}:
-                lines.append(f"- 关联判断 · {rq_id} · {relation}")
+                lines.append(tr("- 关联判断 · {0} · {1}", rq_id, relation))
         for counter in result.get("counter_checks", []):
             if counter.get("verdict") in {"counterevidence", "insufficient"}:
-                lines.append(f"- 反证核查 · {counter.get('rq_id')} · "
-                             f"{counter.get('verdict')} · "
-                             f"{markdown(counter.get('reason') or '')}")
+                lines.append(tr("- 反证核查 · {0} · {1} · {2}",
+                    counter.get('rq_id'),
+                    counter.get('verdict'),
+                    markdown(counter.get('reason') or '')))
         for downgrade in result.get("scope_downgrades", []):
-            lines.append(f"- 契约降级 · {downgrade.get('rule')} · "
-                         f"{downgrade.get('before')}→{downgrade.get('after')} · "
-                         f"{markdown(downgrade.get('reason') or '')}")
+            lines.append(tr("- 契约降级 · {0} · {1}→{2} · {3}",
+                downgrade.get('rule'),
+                downgrade.get('before'),
+                downgrade.get('after'),
+                markdown(downgrade.get('reason') or '')))
         if recommendation or relatedness:
             lines.append("")
         configured = questions or [{"rq_id": key, **value}
@@ -1812,23 +1851,23 @@ def brief(store, run):
                     for index, question in enumerate(configured, 1)}
         matches = {match["id"]: match for match in result.get("relevance", [])}
         details = {entry["id"]: entry for entry in result.get("rule_details", [])}
-        rule_label = {"satisfied": "满足", "violated": "未满足", "unknown": "证据不足",
-                      "not_triggered": "不适用"}
-        relevance_label = {"supported": "支持", "insufficient": "证据不足",
-                           "contradicted": "相反"}
+        rule_label = {"satisfied": tr("满足"), "violated": tr("未满足"), "unknown": tr("证据不足"),
+                      "not_triggered": tr("不适用")}
+        relevance_label = {"supported": tr("支持"), "insufficient": tr("证据不足"),
+                           "contradicted": tr("相反")}
         for question in configured:
             match = matches.get(question["rq_id"])
             if match and match.get("reason"):
-                lines.append(f"- 关联判断（{question['rq_id']} · "
-                             f"{relevance_label.get(match['verdict'], match['verdict'])}）· "
-                             f"{markdown(match['reason'])}")
+                lines.append(tr("- 关联判断（{0} · {1}）· {2}",
+                    question['rq_id'],
+                    relevance_label.get(match['verdict'], match['verdict']),
+                    markdown(match['reason'])))
             ordinal = ordinals.get(question["rq_id"])
             for position, requirement in enumerate(question.get("requirements", []), 1):
                 rule_id = f"R{ordinal}.{position}"
                 detail = details.get(rule_id, {})
                 verdict = detail.get("verdict") or result.get("rules", {}).get(rule_id, "—")
-                line = (f"- 决定性条件（{rule_id} · {rule_label.get(verdict, verdict)}）· "
-                        f"{markdown(requirement)}")
+                line = (tr("- 决定性条件（{0} · {1}）· {2}", rule_id, rule_label.get(verdict, verdict), markdown(requirement)))
                 if detail.get("reason"):
                     line += f" · {markdown(detail['reason'])}"
                 lines.append(line)
@@ -1836,26 +1875,25 @@ def brief(store, run):
             rule_id = f"X{position}"
             detail = details.get(rule_id, {})
             verdict = detail.get("verdict") or result.get("rules", {}).get(rule_id, "—")
-            label = {"violated": "命中排除", "not_triggered": "明确未命中",
-                     "unknown": "待确认"}.get(verdict, verdict)
-            line = f"- 排除规则（{rule_id} · {label}）· {markdown(exclusion)}"
+            label = {"violated": tr("命中排除"), "not_triggered": tr("明确未命中"),
+                     "unknown": tr("待确认")}.get(verdict, verdict)
+            line = tr("- 排除规则（{0} · {1}）· {2}", rule_id, label, markdown(exclusion))
             if detail.get("reason"):
                 line += f" · {markdown(detail['reason'])}"
             lines.append(line)
         lines.append("")
         for gap in result.get("unresolved_gaps", []):
-            lines.append(f"- 待确认 · {markdown(gap)}")
+            lines.append(tr("- 待确认 · {0}", markdown(gap)))
         lines.append("")
         for fact in result.get("facts", []):
-            basis = "裁决依据" if fact.get("decision_basis") else "背景事实"
+            basis = tr("裁决依据") if fact.get("decision_basis") else tr("背景事实")
             rq_ids = ", ".join(fact.get("rq_ids", [])) or "—"
-            lines.append(f"- 原文事实（{basis} · {markdown(rq_ids)}）· "
-                         f"{markdown(fact['statement'])}")
+            lines.append(tr("- 原文事实（{0} · {1}）· {2}", basis, markdown(rq_ids), markdown(fact['statement'])))
             for evidence in fact["evidence"]:
                 page = evidence["page_index"]
                 link = (f"https://arxiv.org/pdf/{quoted}#page={page+1}" if page is not None
                         else f"https://arxiv.org/abs/{quoted}")
-                label = f"PDF 第 {page+1} 页" if page is not None else evidence["field"]
+                label = tr("PDF 第 {0} 页", page + 1) if page is not None else evidence["field"]
                 quote_text = evidence["quote"]
                 shown = (quote_text if len(quote_text) <= 700
                          else quote_text[:700].rstrip() + "…")
@@ -1863,17 +1901,18 @@ def brief(store, run):
                              f"`{evidence['source_hash']}` · {markdown(shown)}")
         lines.append("")
         comparison = result.get("comparison", {})
-        lines.append(f"跨论文分析 · 历史比较 · "
-                     f"{comparison_label.get(comparison.get('status'), comparison.get('status', '—'))}")
+        lines.append(tr("跨论文分析 · 历史比较 · {0}",
+            comparison_label.get(comparison.get('status'), comparison.get('status', '—'))))
         if comparison.get("status") != "compared":
-            lines.append(f"- 对照限制 · 本轮冻结快照 {snapshot_size} 条历史事实；"
-                         f"{comparison_label.get(comparison.get('status'), '—')}。")
+            lines.append(tr("- 对照限制 · 本轮冻结快照 {0} 条历史事实；{1}。",
+                snapshot_size,
+                comparison_label.get(comparison.get('status'), '—')))
         for delta in comparison.get("deltas", []):
-            lines.append(f"- 研究差异 · {markdown(delta['rationale'])}")
-            for side, ids, facts in (("当前论文", delta["current_ids"],
+            lines.append(tr("- 研究差异 · {0}", markdown(delta['rationale'])))
+            for side, ids, facts in ((tr("当前论文"), delta["current_ids"],
                                       {f["id"]: {**f, "version": version}
                                        for f in result.get("facts", [])}),
-                                     ("历史论文", delta["baseline_ids"], history)):
+                                     (tr("历史论文"), delta["baseline_ids"], history)):
                 for fact_id in ids:
                     fact = facts.get(fact_id)
                     if not fact:
@@ -1887,17 +1926,17 @@ def brief(store, run):
             if baseline:
                 rq_id = suggestion["rq_id"]
                 rq = next((q["text"] for q in questions if q["rq_id"] == rq_id), rq_id)
-                lines.append(f"- **候选基线 · {markdown(rq)}**")
-                lines.append(f"  - 对照做法 · {markdown(suggestion['text'])}")
+                lines.append(tr("- **候选基线 · {0}**", markdown(rq)))
+                lines.append(tr("  - 对照做法 · {0}", markdown(suggestion['text'])))
                 for index in suggestion["delta_indices"]:
                     delta = deltas_by_index.get(index)
                     if not delta:
                         continue
-                    lines.append(f"  - 支持此对照的差异 · {markdown(delta['rationale'])}")
+                    lines.append(tr("  - 支持此对照的差异 · {0}", markdown(delta['rationale'])))
                     for side, ids, facts in (
-                        ("当前论文", delta["current_ids"],
+                        (tr("当前论文"), delta["current_ids"],
                          {f["id"]: {**f, "version": version} for f in result.get("facts", [])}),
-                        ("历史论文", delta["baseline_ids"], history),
+                        (tr("历史论文"), delta["baseline_ids"], history),
                     ):
                         for fact_id in ids:
                             fact = facts.get(fact_id)
@@ -1906,19 +1945,18 @@ def brief(store, run):
                             lines.append(f"    - {side} · {markdown(fact['statement'])} · "
                                          f"{page_links(fact, fact['version'])}")
             else:
-                lines.append(f"- 研究建议 · {markdown(suggestion['text'])}")
+                lines.append(tr("- 研究建议 · {0}", markdown(suggestion['text'])))
                 for fact_id in suggestion["claim_ids"]:
                     fact = history.get(fact_id) or next(
                         (f for f in result.get("facts", []) if f["id"] == fact_id), None)
                     if not fact:
                         continue
                     version_of = fact.get("version", version)
-                    lines.append(f"  - 依据 · {markdown(fact['statement'])} · "
-                                 f"{page_links(fact, version_of)}")
-            for kind, field in ((("控制条件" if baseline else "适用条件"), "conditions"),
-                                (("待验证" if baseline else "未知"), "unknowns")):
+                    lines.append(tr("  - 依据 · {0} · {1}", markdown(fact['statement']), page_links(fact, version_of)))
+            for kind, field in (((tr("控制条件") if baseline else tr("适用条件")), "conditions"),
+                                ((tr("待验证") if baseline else tr("未知")), "unknowns")):
                 if suggestion.get(field):
-                    lines.append(f"  - {kind} · {markdown('；'.join(suggestion[field]))}")
+                    lines.append(f"  - {kind} · {markdown(tr('；').join(suggestion[field]))}")
         lines.append("")
 
     if states:
@@ -1948,63 +1986,75 @@ def brief(store, run):
     if plans:
         render_plans(plans)
     if seeds:
-        lines.extend(["## 种子基线", "",
-                      "本轮核查的种子作为历史比较起点，不计入本轮新发现。", ""])
+        lines.extend([tr("## 种子基线"), "",
+                      tr("本轮核查的种子作为历史比较起点，不计入本轮新发现。"), ""])
         for row in seeds:
             result = row["result"]
             version = quote(result["paper"]["version"], safe="/")
-            lines.append(f"- [{markdown(result['paper']['title'])}](https://arxiv.org/abs/{version})"
-                         f" · {result['paper']['version']} · "
-                         f"{decision_label.get(result.get('decision'), '—')} · "
-                         f"已核查事实 {len(result.get('facts', []))} 条")
+            lines.append(tr("- [{0}](https://arxiv.org/abs/{1}) · {2} · {3} · 已核查事实 {4} 条",
+                markdown(result['paper']['title']),
+                version,
+                result['paper']['version'],
+                decision_label.get(result.get('decision'), '—'),
+                len(result.get('facts', []))))
         lines.append("")
     remainder = [row for row in findings if row["version"] not in grouped]
     if remainder:
-        lines.extend(["## 其他已核查条目", "",
-                      "这些条目与已配置 RQ 没有获支持的研究关联，或仅作为排除结论保留。", ""])
+        lines.extend([tr("## 其他已核查条目"), "",
+                      tr("这些条目与已配置 RQ 没有获支持的研究关联，或仅作为排除结论保留。"), ""])
         for row in remainder:
             render(row)
 
-    lines.extend(["## 附录", "", "### 发现查询与覆盖", ""])
+    lines.extend([tr("## 附录"), "", tr("### 发现查询与覆盖"), ""])
     if not discovery:
-        lines.append("- 本轮未执行在线发现（固定候选或重试运行）。")
+        lines.append(tr("- 本轮未执行在线发现（固定候选或重试运行）。"))
     for item in discovery:
-        lines.extend([f"- {markdown(item['origin'])} · {item['coverage']} · "
-                      f"{markdown(item['query'])} · {item['start']} 至 {item['end']} · "
-                      f"{len(item['versions'])} 篇 · {markdown(item['reason'])}"])
+        lines.extend([tr("- {0} · {1} · {2} · {3} 至 {4} · {5} 篇 · {6}",
+            markdown(item['origin']),
+            item['coverage'],
+            markdown(item['query']),
+            item['start'],
+            item['end'],
+            len(item['versions']),
+            markdown(item['reason']))])
         if item.get("rationale"):
-            lines.append(f"  - 扩展原因 · {markdown(item['rationale'])}")
+            lines.append(tr("  - 扩展原因 · {0}", markdown(item['rationale'])))
     if store.rows("SELECT 1 FROM events WHERE run=? AND stage='scope_hint' LIMIT 1", (run,)):
-        lines.append("- 分类范围提示：固定查询在当前分类范围内 0 候选，分类可能排除本领域；"
-                     "可在配置中放宽分类范围（留空=全 arXiv）。")
+        lines.append(tr("- 分类范围提示：固定查询在当前分类范围内 0 候选，分类可能排除本领域；可在配置中放宽分类范围（留空=全 arXiv）。"))
     if unique_expanded:
-        lines.extend(["", "### 扩展独有发现", "",
+        lines.extend(["", tr("### 扩展独有发现"), "",
                       "- " + ", ".join(markdown(v) for v in unique_expanded)])
     if pending:
-        lines.extend(["", "### 未处理项", ""])
+        lines.extend(["", tr("### 未处理项"), ""])
         for row in pending[:30]:
             lines.append(f"- {row['version']} · {row['status']} · "
                          f"{markdown(row['result'].get('reason', ''))}")
         if len(pending) > 30:
-            lines.append(f"- 其余 {len(pending) - 30} 篇延期或失败条目保留在运行事件与条目记录中。")
+            lines.append(tr("- 其余 {0} 篇延期或失败条目保留在运行事件与条目记录中。", len(pending) - 30))
     reviews = store.rows("SELECT version,action,data FROM reviews WHERE topic=? ORDER BY rowid",
                          (state["topic"],))
     run_versions = {row["version"] for row in rows}
     relevant_reviews = [review for review in reviews if review["version"] in run_versions]
     if relevant_reviews:
-        lines.extend(["", "### 人工复核", ""])
-        labels = {"confirm": "确认", "exclude": "排除", "note": "备注", "restore": "恢复"}
+        lines.extend(["", tr("### 人工复核"), ""])
+        labels = {"confirm": tr("确认"), "exclude": tr("排除"), "note": tr("备注"), "restore": tr("恢复")}
         for review in relevant_reviews:
             note = json.loads(review["data"]).get("note")
             lines.append(f"- {review['version']} · {labels.get(review['action'], review['action'])}"
                          + (f" · {markdown(note)}" if note else ""))
-    lines.extend(["", "### 预算、耗时与停止", "",
-                  f"- 模型请求 {len(requests)} 次，失败 "
-                  f"{sum(row['status'] != 'ok' for row in requests)} 次，记账 ${cost}"
-                  f"（已确认 ${accounting['actual']}、估算 ${accounting['estimated']}；"
-                  f"预留 ${accounting['reserved']}，预留未用 ${accounting['unused']}）。",
-                  f"- 运行 {durations['started']} 至 {durations['ended'] or '—'}，状态 "
-                  f"{status_label.get(state['status'], state['status'])}。"])
+    lines.extend(["", tr("### 预算、耗时与停止"), "",
+                  tr("- 模型请求 {0} 次，失败 {1} 次，记账 ${2}（已确认 ${3}、估算 ${4}；预留 ${5}，预留未用 ${6}）。",
+                      len(requests),
+                      sum((row['status'] != 'ok' for row in requests)),
+                      cost,
+                      accounting['actual'],
+                      accounting['estimated'],
+                      accounting['reserved'],
+                      accounting['unused']),
+                  tr("- 运行 {0} 至 {1}，状态 {2}。",
+                      durations['started'],
+                      durations['ended'] or '—',
+                      status_label.get(state['status'], state['status']))])
     for stage in ("cancel_requested", "stopped", "run_limited", "run_error",
                   "startup_reconcile"):
         events = store.rows("SELECT data FROM events WHERE run=? AND stage=? ORDER BY id",
@@ -2012,6 +2062,6 @@ def brief(store, run):
         for event in events:
             lines.append(f"- {stage} · {markdown(json.dumps(json.loads(event['data']),
                                                             ensure_ascii=False))}")
-    lines.extend(["", "历史比较只使用本轮启动时冻结的快照；本轮新提交的事实只进入下轮快照。",
-                  "技术故障、延期和取消不代表研究结论。"])
+    lines.extend(["", tr("历史比较只使用本轮启动时冻结的快照；本轮新提交的事实只进入下轮快照。"),
+                  tr("技术故障、延期和取消不代表研究结论。")])
     return "\n".join(lines)

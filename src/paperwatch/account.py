@@ -7,6 +7,7 @@ import time
 from fastapi import HTTPException
 from pydantic import Field
 
+from .i18n import tr
 from .domain import Schema
 
 
@@ -55,13 +56,13 @@ def authenticate(store, credentials, register):
         db.execute("BEGIN IMMEDIATE")
         owner = db.execute("SELECT * FROM workspace_owner").fetchone()
         if register and owner:
-            raise HTTPException(409, "工作区已有账号，请登录")
+            raise HTTPException(409, tr("工作区已有账号，请登录"))
         salt = owner["salt"] if owner else secrets.token_bytes(16)
         verifier = password_hash(credentials.password, salt)
         if register:
             db.execute("INSERT INTO workspace_owner VALUES(1,?,?,?)", (email, salt, verifier))
         elif not owner or not hmac.compare_digest(verifier, owner["verifier"]) or email != owner["email"]:
-            raise HTTPException(401, "邮箱或密码不正确")
+            raise HTTPException(401, tr("邮箱或密码不正确"))
         token = secrets.token_urlsafe(32)
         db.execute("DELETE FROM browser_sessions WHERE expires<=?", (time.time(),))
         db.execute("INSERT INTO browser_sessions VALUES(?,?)", (digest(token), time.time()+86400))
@@ -76,19 +77,19 @@ def manage_profile(store, token, *, update=None, deletion=None):
                            "(SELECT 1 FROM browser_sessions WHERE digest=? AND expires>?)",
                            (digest(token), time.time())).fetchone()
         if not owner:
-            raise HTTPException(401, "请先登录")
+            raise HTTPException(401, tr("请先登录"))
         if deletion is not None:
             verifier = password_hash(deletion.password, owner["salt"])
             if not hmac.compare_digest(verifier, owner["verifier"]):
-                raise HTTPException(403, "密码不正确")
+                raise HTTPException(403, tr("密码不正确"))
             if db.execute("SELECT 1 FROM runs WHERE status IN ('running','draft')").fetchone():
-                raise HTTPException(409, "请先结束当前任务再注销账号")
+                raise HTTPException(409, tr("请先结束当前任务再注销账号"))
             # All research records belong to the sole local workspace owner.
             tables = ("document_analyses", "documents", "stage_checkpoint", "corrections", "notes",
                       "tasks", "open_questions", "research_state", "run_query_yield", "run_plan",
                       "backlog", "cycles", "run_matrix", "item_reading", "item_meta", "schedule",
                       "reviews", "scans", "items", "requests", "events", "runs", "revisions",
-                      "browser_sessions", "owner_profile", "workspace_owner")
+                      "browser_sessions", "owner_profile", "workspace_language", "workspace_owner")
             for table in tables:
                 db.execute(f"DELETE FROM {table}")
             return {"ok": True}
@@ -106,9 +107,9 @@ def change_password(store, token, data):
                            "(SELECT 1 FROM browser_sessions WHERE digest=? AND expires>?)",
                            (session, time.time())).fetchone()
         if not owner:
-            raise HTTPException(401, "请先登录")
+            raise HTTPException(401, tr("请先登录"))
         if not hmac.compare_digest(password_hash(data.current_password, owner["salt"]), owner["verifier"]):
-            raise HTTPException(403, "当前密码不正确")
+            raise HTTPException(403, tr("当前密码不正确"))
         salt = secrets.token_bytes(16)
         db.execute("UPDATE workspace_owner SET salt=?,verifier=? WHERE id=1",
                    (salt, password_hash(data.new_password, salt)))

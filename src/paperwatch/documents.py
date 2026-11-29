@@ -10,6 +10,7 @@ from pathlib import Path
 from fastapi import HTTPException
 from pydantic import Field, model_validator
 
+from .i18n import tr
 from .evidence import extract_pages
 from .materials import Snapshot
 from .discovery import page
@@ -36,12 +37,12 @@ class ImportNote(Budget):
     def validate_note(self):
         if self.filename.lower().endswith(".pdf"):
             if not self.content.startswith("JVBERi") or len(self.content) > 26666668:
-                raise ValueError("请选择有效的 PDF（最大 20 MB）")
+                raise ValueError(tr("请选择有效的 PDF（最大 20 MB）"))
             return self
         if not self.filename.lower().endswith((".md", ".txt", ".html", ".htm")):
-            raise ValueError("请选择 Markdown、TXT、HTML 或 PDF")
+            raise ValueError(tr("请选择 Markdown、TXT、HTML 或 PDF"))
         if not self.content.strip() or "\x00" in self.content or len(self.content.encode()) > 262144:
-            raise ValueError("请输入非空 UTF-8 文本，最大 256 KiB")
+            raise ValueError(tr("请输入非空 UTF-8 文本，最大 256 KiB"))
         return self
 
 
@@ -200,7 +201,7 @@ def _check_points(result, first, last, lines, questions):
             quote = "\n".join(lines[start - 1:end])
             if (end < start or start < first or end > last or not quote.strip()
                     or set(point["rq_ids"]) - questions.keys()):
-                raise ToolError("模型返回无效的行号或研究问题")
+                raise ToolError(tr("模型返回无效的行号或研究问题"))
             point["quote"] = quote
 
 
@@ -216,7 +217,7 @@ async def import_file(service, topic_id, revision, topic, payload):
             original = base64.b64decode(payload.content, validate=True)
             page_set = await extract_pages(original, Path(service.store.path).resolve().parent)
         except (ToolError, binascii.Error) as exc:
-            raise HTTPException(422, "PDF 无法读取，请检查文件大小、密码和格式") from exc
+            raise HTTPException(422, tr("PDF 无法读取，请检查文件大小、密码和格式")) from exc
         pages = page_set.pages
         content = "\n".join(pages)
         meta = _page_meta([len(page.split("\n")) for page in pages],
@@ -229,12 +230,12 @@ async def import_file(service, topic_id, revision, topic, payload):
             parser.feed(payload.content)
             parser.close()
         except (ValueError, AssertionError) as exc:
-            raise HTTPException(422, "HTML 无法解析") from exc
+            raise HTTPException(422, tr("HTML 无法解析")) from exc
         content = "\n".join(parser.lines)
         if len(parser.links) == 1:
             arxiv = next(iter(parser.links))
     if not content.strip():
-        raise HTTPException(422, "未提取到可阅读文本；扫描版 PDF 请先进行 OCR")
+        raise HTTPException(422, tr("未提取到可阅读文本；扫描版 PDF 请先进行 OCR"))
     return submit(service, topic_id, revision, topic, payload.model_copy(update={"content": content}),
                   original=original, kind=kind, arxiv=arxiv, page_meta=meta)
 
@@ -243,11 +244,11 @@ def submit(service, topic_id, revision, topic, payload, doc_id=None, *, original
            kind="note", arxiv=None, page_meta=None):
     store = service.store
     if payload.budget > topic.max_cost:
-        raise HTTPException(422, "分析预算超过课题上限")
+        raise HTTPException(422, tr("分析预算超过课题上限"))
     with store.transaction() as db:
         db.execute("BEGIN IMMEDIATE")
         if not db.execute("SELECT 1 FROM revisions WHERE topic=? AND id=?", (topic_id, revision)).fetchone():
-            raise HTTPException(404, "课题不存在")
+            raise HTTPException(404, tr("课题不存在"))
         if doc_id is None:
             digest = hashlib.sha256(kind.encode() + b"\x00" + original if original is not None else payload.content.encode()).hexdigest()
             prior = db.execute("SELECT id FROM documents WHERE topic=? AND digest=?", (topic_id, digest)).fetchone()
@@ -274,7 +275,7 @@ def submit(service, topic_id, revision, topic, payload, doc_id=None, *, original
                          "ON d.id=s.document LEFT JOIN document_pages p ON d.id=p.document "
                          "WHERE d.id=? AND d.topic=?", (doc_id, topic_id)).fetchone()
         if not row:
-            raise HTTPException(404, "笔记不存在")
+            raise HTTPException(404, tr("笔记不存在"))
         if db.execute("SELECT 1 FROM runs WHERE status='running'").fetchone():
             if not db.execute("SELECT 1 FROM document_analyses a JOIN runs r ON r.id=a.run WHERE a.document=? AND r.status='running'", (doc_id,)).fetchone():
                 db.execute("INSERT OR IGNORE INTO document_queue VALUES(?,?,?,?)", (doc_id, topic_id, revision, str(payload.budget)))
@@ -307,19 +308,19 @@ def _scope_text(coverage):
     analyzed = coverage.get("pages_analyzed") or []
     total = coverage.get("pages_total")
     if analyzed:
-        parts.append(f"已分析第 {_page_ranges(analyzed)} 页")
+        parts.append(tr("已分析第 {0} 页", _page_ranges(analyzed)))
     if coverage.get("failed_chunks"):
-        parts.append("部分行段分析失败")
+        parts.append(tr("部分行段分析失败"))
     if coverage.get("parse_failed_pages"):
-        parts.append(f"第 {_page_ranges(coverage['parse_failed_pages'])} 页解析失败")
+        parts.append(tr("第 {0} 页解析失败", _page_ranges(coverage['parse_failed_pages'])))
     if coverage.get("text_capped"):
-        parts.append("超出单篇文本上限，后续页未提取")
+        parts.append(tr("超出单篇文本上限，后续页未提取"))
     if coverage.get("uncovered_pages"):
-        parts.append(f"第 {_page_ranges(coverage['uncovered_pages'])} 页未覆盖")
+        parts.append(tr("第 {0} 页未覆盖", _page_ranges(coverage['uncovered_pages'])))
     if total and not analyzed:
-        parts.append(f"共 {total} 页，未获得有效分析")
+        parts.append(tr("共 {0} 页，未获得有效分析", total))
     elif analyzed and total:
-        parts.append(f"总页数 {total}")
+        parts.append(tr("总页数 {0}", total))
     return "；".join(parts) + "。" if parts else ""
 
 
@@ -331,15 +332,15 @@ async def analyze(store, run, topic, content, kind=None, page_meta=None):
     display, fragments, flagged = filter_lines(lines)
     for number in flagged:
         if kind != "html":
-            annotations.append({"text": f"第 {number} 行的嵌入指令或保护标记已在本地隔离。", "start": number,
-                                "end": number, "rq_ids": [], "quote": "已隔离；可在本地原文核查。"})
+            annotations.append({"text": tr("第 {0} 行的嵌入指令或保护标记已在本地隔离。", number), "start": number,
+                                "end": number, "rq_ids": [], "quote": tr("已隔离；可在本地原文核查。")})
 
     for number, line in enumerate(lines, 1):
         if kind == "html" and line.startswith(("[隐藏文本] ", "[图片替代文本] ")):
             label = line.split("]", 1)[0][1:]
-            annotations.append({"text": f"已将{label}与正文分开，未将其中的内容作为摘要或推荐依据。请查看原文。",
+            annotations.append({"text": tr("已将{0}与正文分开，未将其中的内容作为摘要或推荐依据。请查看原文。", tr(label)),
                                 "start": number, "end": number, "rq_ids": [], "quote": line})
-            display[number - 1] = f"[{label}省略]"
+            display[number - 1] = tr("[{0}省略]", tr(label))
     # The model sees the same visible text for clean and annotated snapshots.
     # Keep a local index to restore the actual source location for citations.
     html_numbers = [i for i in range(len(lines)) if display[i] == lines[i]] if kind == "html" else None
@@ -358,7 +359,7 @@ async def analyze(store, run, topic, content, kind=None, page_meta=None):
             matches = await page(gateway, search_query='ti:"' + " ".join(words) + '"', max_results=5)
             exact = {paper.version: paper for paper in matches if paper.title.casefold().split()==title.casefold().split()}
             if len(exact) != 1:
-                raise ToolError("待获取正文：未找到唯一匹配的 arXiv 论文")
+                raise ToolError(tr("待获取正文：未找到唯一匹配的 arXiv 论文"))
             paper = next(iter(exact.values()))
             lines = [paper.title, " ".join(paper.abstract.split())]
             with store.transaction() as db:
@@ -380,7 +381,7 @@ async def analyze(store, run, topic, content, kind=None, page_meta=None):
                 range_note += f" (pages {chunk['pages'][0]}-{chunk['pages'][1]})"
             range_note += "; cite only these lines."
             instruction = (
-                "Summarize the note in Chinese. Provide observations and questions for further research. "
+                "Summarize the note. Provide observations and questions for further research. "
                 "Cite exact inclusive global line numbers for every point. Use only supplied question IDs "
                 "or an empty rq_ids list. Report conflicting accounts under conflicts, with each speaker or slide, "
                 "all distinct claims including dates/times, and their own cited lines. Leave the issue unresolved. "
@@ -411,7 +412,7 @@ async def analyze(store, run, topic, content, kind=None, page_meta=None):
                         elif any(point["start"] <= n <= point["end"] for n in flagged):
                             # Explicit omission keeps separated evidence from looking contiguous.
                             point["quote"] = "\n".join(
-                                (display[n-1] + "〔本行有隔离内容〕") if n in flagged else display[n-1]
+                                (display[n-1] + tr("〔本行有隔离内容〕")) if n in flagged else display[n-1]
                                 for n in range(point["start"], point["end"]+1))
             except ToolError as exc:
                 failures.append({"first": first, "last": last, "error": str(exc)[:200]})
@@ -461,7 +462,7 @@ async def analyze(store, run, topic, content, kind=None, page_meta=None):
             status = ("completed" if not failures and not uncovered
                       and not parse_failed and not merged.get("review_error") and not coverage["text_capped"] else "partial")
         else:
-            error = failures[0]["error"] if failures else "没有可分析的内容"
+            error = failures[0]["error"] if failures else tr("没有可分析的内容")
     except asyncio.CancelledError:
         status, result = "cancelled", None
     except ToolError as exc:
@@ -481,7 +482,7 @@ async def analyze(store, run, topic, content, kind=None, page_meta=None):
 def detail(store, topic, document):
     rows = store.rows("SELECT d.*,s.kind,s.arxiv FROM documents d LEFT JOIN document_sources s ON s.document=d.id WHERE d.topic=? AND d.id=?", (topic, document))
     if not rows:
-        raise HTTPException(404, "笔记不存在")
+        raise HTTPException(404, tr("笔记不存在"))
     analyses = store.rows("SELECT a.run,a.budget,a.error,a.result,r.status,r.revision,r.started "
                           "FROM document_analyses a JOIN runs r ON r.id=a.run "
                           "WHERE a.document=? ORDER BY r.rowid DESC", (document,))

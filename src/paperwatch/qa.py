@@ -6,6 +6,7 @@ from typing import Literal
 
 from pydantic import Field, field_validator
 
+from .i18n import tr
 from .application import Busy
 from .domain import Schema, Short
 from .storage import dump, new_id, now_iso, paper_key
@@ -20,7 +21,7 @@ class QuestionInput(Schema):
     @classmethod
     def strip_question(cls, value):
         if not value.strip():
-            raise ValueError("请输入问题")
+            raise ValueError(tr("请输入问题"))
         return value.strip()
 
 
@@ -104,13 +105,13 @@ def insufficient(gap):
 
 async def compose(gateway, question, sources):
     if not sources:
-        return insufficient("当前课题的论文和导入资料中，暂无可引用的已核查片段。请检查资料分析结果与课题研究问题是否匹配，或补充相关来源。")
+        return insufficient(tr("当前课题的论文和导入资料中，暂无可引用的已核查片段。请检查资料分析结果与课题研究问题是否匹配，或补充相关来源。"))
     records = [{"ref": i, **{k: s[k] for k in ("title", "version", "statement", "decision",
                                                "priority", "quote", "relation",
                                                "recommendation", "depth")}}
                for i, s in enumerate(sources, 1)]
     draft = await gateway.ask("qa_answer",
-        "Answer the question in Chinese, only using numbered excerpts. Cite ref numbers per point. "
+        "Answer the question using only numbered excerpts. Cite ref numbers per point. "
         "For reading advice name the source and explain its relevance using the quote. "
         "Statements and rankings are retrieval hints; quotations are the source of factual claims. "
         "Use conflict only for opposing findings from distinct sources under comparable conditions; "
@@ -118,16 +119,16 @@ async def compose(gateway, question, sources):
         "no points and a specific missing piece in gap. Otherwise leave gap empty.",
         {"question": question, "sources": records}, Answer, reserve_followup=1)
     if draft.status == "insufficient":
-        return insufficient(draft.gap or "已有证据不足以回答这个问题。")
+        return insufficient(draft.gap or tr("已有证据不足以回答这个问题。"))
     points = []
     for point in draft.points:
         refs = list(dict.fromkeys(point.refs))
         if any(ref < 1 or ref > len(sources) for ref in refs):
-            return insufficient("回答引用了无法定位的片段，现有依据未通过核对。")
+            return insufficient(tr("回答引用了无法定位的片段，现有依据未通过核对。"))
         points.append({"text": point.text, "citations": [sources[ref-1] for ref in refs]})
     papers = {paper_key(s["version"]) for p in points for s in p["citations"]}
     if not points or (draft.status == "conflict" and (len(points) < 2 or len(papers) < 2)):
-        return insufficient("有效引用不足，无法支持所请求的判断。")
+        return insufficient(tr("有效引用不足，无法支持所请求的判断。"))
     review = await gateway.ask("qa_verify",
         "Independently check that the points directly answer the question and every factual claim "
         "is supported by its own quotations. For a recommendation verify the stated reason. "
@@ -137,7 +138,7 @@ async def compose(gateway, question, sources):
             {"text": p["text"], "sources": [{"title": s["title"], "quote": s["quote"]}
                                            for s in p["citations"]]} for p in points]}, Check)
     if not review.supported:
-        return insufficient("已有引文未能支持对这个问题的回答。需要更直接的原文证据。")
+        return insufficient(tr("已有引文未能支持对这个问题的回答。需要更直接的原文证据。"))
     return {"status": draft.status, "points": points, "gap": ""}
 
 
@@ -147,7 +148,7 @@ async def ask(store, topic_id, revision, topic, payload):
     with store.transaction() as db:
         db.execute("BEGIN IMMEDIATE")
         if db.execute("SELECT 1 FROM runs WHERE status='running'").fetchone():
-            raise Busy("当前有任务正在运行，请结束后再提问。")
+            raise Busy(tr("当前有任务正在运行，请结束后再提问。"))
         db.execute("INSERT INTO runs(id,topic,revision,mode,status,started,snapshot) "
                    "VALUES(?,?,?,'topic_qa','running',?,?)",
                    (run, topic_id, revision, now_iso(), dump(snapshot)))

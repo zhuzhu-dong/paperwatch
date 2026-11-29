@@ -6,6 +6,7 @@ from datetime import UTC
 from fastapi import HTTPException
 from pydantic import AwareDatetime, Field
 
+from .i18n import tr
 from .domain import Schema
 from .storage import best_rank, dump, new_id, paper_key, pick_best, reading_level
 
@@ -26,15 +27,15 @@ def schedule(store, topic_id, payload, now):
         revision = db.execute("SELECT id FROM revisions WHERE topic=? ORDER BY rowid DESC LIMIT 1",
                               (topic_id,)).fetchone()
         if not revision:
-            raise HTTPException(404, "课题不存在")
+            raise HTTPException(404, tr("课题不存在"))
         prior = db.execute("SELECT id,max_papers FROM meeting_briefs WHERE topic=? AND due=?",
                            (topic_id, due)).fetchone()
         if prior:
             if prior["max_papers"] != payload.max_papers:
-                raise HTTPException(409, "该时间已有交付计划，推荐篇数与本次设置不同")
+                raise HTTPException(409, tr("该时间已有交付计划，推荐篇数与本次设置不同"))
             return {"id": prior["id"]}
         if payload.due <= now:
-            raise HTTPException(422, "交付时间必须晚于当前时间")
+            raise HTTPException(422, tr("交付时间必须晚于当前时间"))
         identifier = new_id()
         db.execute("INSERT INTO meeting_briefs(id,topic,revision,due,max_papers) VALUES(?,?,?,?,?)",
                    (identifier, topic_id, revision["id"], due, payload.max_papers))
@@ -121,11 +122,11 @@ def deliver(store, identifier, now):
                                    p["page_index"] is None and (p["abstract_only"] or not p.get("line"))))
         selected = papers[:plan["max_papers"]]
         abstract = sum(1 for item in selected if item.get("abstract_only"))
-        summary = f"本期推荐 {len(selected)} 篇。"
+        summary = tr("本期推荐 {0} 篇。", len(selected))
         if abstract:
-            summary += f"其中 {abstract} 篇仅摘要级证据。"
+            summary += tr("其中 {0} 篇仅摘要级证据。", abstract)
         content = {"topic_name": topic.name, "papers": selected,
-                   "summary": summary if selected else "本期没有新增推荐。"}
+                   "summary": summary if selected else tr("本期没有新增推荐。")}
         db.execute("UPDATE meeting_briefs SET delivered=?,content=? WHERE id=?",
                    (stamp(now), dump(content), identifier))
 

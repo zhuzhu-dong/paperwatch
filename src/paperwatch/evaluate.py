@@ -11,6 +11,7 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
+from .i18n import language
 from . import memory
 from .application import Application, brief
 from .discovery import parse_feed
@@ -1561,6 +1562,8 @@ async def rerun(db, topic_id, version, times=1, fresh=False, use_fixture=False):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--db", default="data/evaluation.sqlite3")
+    parser.add_argument("--language", choices=("zh-CN", "en"), default="zh-CN",
+                        help="Language for generated prose and reading briefs")
     actions = parser.add_subparsers(dest="command", required=True)
     experiment = actions.add_parser("pair")
     experiment.add_argument("topic", type=Path)
@@ -1647,6 +1650,7 @@ def main():
     manifest = actions.add_parser("manifest")
     manifest.add_argument("atom", type=Path, nargs="+")
     args = parser.parse_args()
+    language.set(args.language)
     if args.command == "manifest":
         papers = {paper.version: paper.model_dump() for path in args.atom
                   for paper in parse_feed(path.read_bytes())}

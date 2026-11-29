@@ -459,3 +459,26 @@ def test_baseline_metrics_precision_gates_consistency_and_corrections():
     assert report["consistency"]["same_input"]["gates"]["value"] == 1.0
     assert report["corrections"]["genuine_rate"]["value"] is None
     assert report["corrections"]["wording_rate"]["value"] == 1.0
+
+@pytest.mark.parametrize("locale,expected", [("en", "English"), ("zh-CN", "Simplified Chinese")])
+def test_model_language_preserves_source_text(tmp_path, monkeypatch, locale, expected):
+    from paperwatch.i18n import language
+
+    quote = "证据 {1}: original wording"
+    gateway = gateway_for(tmp_path)
+
+    class CaptureClient(FakeClient):
+        async def post(self, *args, **kwargs):
+            system, user = kwargs["json"]["messages"]
+            assert f"Write user-facing prose in {expected}" in system["content"]
+            assert "Keep source quotations verbatim" in system["content"]
+            assert json.loads(user["content"])["quote"] == quote
+            return await super().post(*args, **kwargs)
+
+    content = '{"claims":[],"gap":null,"search":null}'
+    monkeypatch.setattr("paperwatch.tools.httpx.AsyncClient", lambda **kwargs: CaptureClient(payload(content)))
+    token = language.set(locale)
+    try:
+        asyncio.run(gateway.ask("triage", "Summarize the evidence.", {"quote": quote}, Proposal))
+    finally:
+        language.reset(token)

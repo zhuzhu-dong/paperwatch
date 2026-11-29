@@ -1,5 +1,6 @@
 import re
 
+from .i18n import tr
 from .domain import READING_FIELDS, MatrixCheck, MatrixDraft
 from .research import reserve
 from .storage import (current_questions, paper_key, question_key, reading_level,
@@ -63,19 +64,19 @@ def deterministic_boundaries(matrix):
     matrix_rows = coverage.get("matrix_rows", coverage["fulltext"])
     return [
         {"id": "global:boundary-0", "kind": "coverage", "fact_ids": [],
-         "text": (f"本轮共有 {coverage['fulltext']} 篇全文核查（发现 "
-                  f"{coverage['findings']}、种子 {coverage['seeds']}、历史 "
-                  f"{coverage['history']}）；当前 RQ 矩阵纳入 {matrix_rows} 篇，另有 "
-                  f"{coverage['abstract']} 篇仅有摘要卡片，未参与单元格比较。")},
+         "text": (tr("本轮共有 {0} 篇全文核查（发现 {1}、种子 {2}、历史 {3}）；当前 RQ 矩阵纳入 {4} 篇，另有 {5} 篇仅有摘要卡片，未参与单元格比较。",
+             coverage['fulltext'],
+             coverage['findings'],
+             coverage['seeds'],
+             coverage['history'],
+             matrix_rows,
+             coverage['abstract']))},
         {"id": "global:boundary-1", "kind": "evidence", "fact_ids": [],
-         "text": "单元格来自各论文已核查的阅读卡片；未核实或未引用字段保留原文，"
-                 "但不作为差异结论的依据。"},
+         "text": tr("单元格来自各论文已核查的阅读卡片；未核实或未引用字段保留原文，但不作为差异结论的依据。")},
         {"id": "global:boundary-2", "kind": "comparability", "fact_ids": [],
-         "text": "不同论文的任务、数据集、预算与评测设置可能不同，"
-                 "本表不对数值结果做排名或直接比较。"},
+         "text": tr("不同论文的任务、数据集、预算与评测设置可能不同，本表不对数值结果做排名或直接比较。")},
         {"id": "global:boundary-3", "kind": "uncertainty", "fact_ids": [],
-         "text": "判断与建议只基于本轮已访问的证据和本轮启动时冻结的历史快照；"
-                 "未覆盖的文献不代表不存在。"},
+         "text": tr("判断与建议只基于本轮已访问的证据和本轮启动时冻结的历史快照；未覆盖的文献不代表不存在。")},
     ]
 
 

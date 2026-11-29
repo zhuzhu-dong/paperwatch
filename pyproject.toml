@@ -32,4 +32,5 @@ packages = ["paperwatch", "paperwatch_frontend"]
 package-dir = {paperwatch = "src/paperwatch", paperwatch_frontend = "frontend"}
 
 [tool.setuptools.package-data]
+paperwatch = ["en.json"]
 paperwatch_frontend = ["index.html", "dist/app.js", "style.css"]

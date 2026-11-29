@@ -16,12 +16,17 @@ from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, Res
 from pydantic import Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from .i18n import language, set_workspace_language, tr, workspace_language
 from . import account, contract, documents, materials, meetings, qa
 from .application import Application, Busy, brief
 from .application import estimate as queue_estimate
 from .domain import Schema, Short, Text, Topic, TopicDraft, Version
 from .storage import Store, current_questions, dump, new_id, paper_key, question_key
 from .tools import Malformed, ToolError
+
+
+class LanguageSetting(Schema):
+    language: Literal["en", "zh-CN"]
 
 
 class Trigger(Schema):
@@ -142,6 +147,7 @@ def create_app(path=None, *, require_login=True):
 
         async def schedule():
             while True:
+                language.set(workspace_language(store))
                 now = datetime.now(UTC)
                 documents.dispatch_pending(app.state.service)
                 await asyncio.to_thread(meetings.deliver_due, store, now)
@@ -171,6 +177,8 @@ def create_app(path=None, *, require_login=True):
 
     @app.middleware("http")
     async def local_origin(request: Request, call_next):
+        preference = request.cookies.get("paperwatch_lang")
+        language.set(preference if preference in ("en", "zh-CN") else workspace_language(store()))
         if request.method in {"POST", "PUT", "PATCH", "DELETE"}:
             origin = request.headers.get("origin")
             if ((origin and urlsplit(origin).netloc != request.headers.get("host"))
@@ -179,7 +187,7 @@ def create_app(path=None, *, require_login=True):
                 return JSONResponse({"detail": "Same-origin JSON required"}, status_code=403)
         if require_login and request.url.path.startswith("/api/") and not request.url.path.startswith("/api/account/"):
             if not account.signed_in(store(), request.cookies.get("pw_session")):
-                return JSONResponse({"detail": "请先登录"}, status_code=401)
+                return JSONResponse({"detail": tr("请先登录")}, status_code=401)
         result = await call_next(request)
         result.headers["X-Content-Type-Options"] = "nosniff"
         return result
@@ -198,8 +206,8 @@ def create_app(path=None, *, require_login=True):
         for error in exc.errors():
             field = ".".join(str(part) for part in error["loc"]
                              if part not in ("body", "query", "path"))
-            parts.append(f"{field or '请求'}: {error.get('msg', '无效输入')}")
-        return JSONResponse({"detail": "配置校验失败：" + "；".join(parts)}, status_code=422)
+            parts.append(f"{field or tr('请求')}: {error.get('msg', tr('无效输入'))}")
+        return JSONResponse({"detail": tr("配置校验失败：") + tr("；").join(parts)}, status_code=422)
 
     def service():
         return app.state.service
@@ -211,12 +219,12 @@ def create_app(path=None, *, require_login=True):
         try:
             return store().topic(topic_id)
         except KeyError:
-            raise HTTPException(404, "课题不存在") from None
+            raise HTTPException(404, tr("课题不存在")) from None
 
     def get_run(run_id):
         runs = store().rows("SELECT * FROM runs WHERE id=?", (run_id,))
         if not runs:
-            raise HTTPException(404, "运行不存在")
+            raise HTTPException(404, tr("运行不存在"))
         return runs[0]
 
     ui = files("paperwatch_frontend")
@@ -239,12 +247,22 @@ def create_app(path=None, *, require_login=True):
     @app.get("/topics/{topic_id}/monitor", response_class=HTMLResponse, include_in_schema=False)
     @app.get("/topics/{topic_id}/library/{tab}", response_class=HTMLResponse, include_in_schema=False)
     def home():
-        return ui.joinpath("index.html").read_text(encoding="utf-8")
+        html = ui.joinpath("index.html").read_text(encoding="utf-8")
+        return HTMLResponse(html.replace('lang="zh-CN"', f'lang="{language.get()}"'),
+                            headers={"Cache-Control": "no-store", "Vary": "Cookie"})
 
     @app.get("/api/account/status")
     def account_status(request: Request):
         return {"registered": bool(store().rows("SELECT 1 FROM workspace_owner")),
                 "authenticated": not require_login or account.signed_in(store(), request.cookies.get("pw_session"))}
+
+    @app.put("/api/account/language")
+    def update_language(request: Request, data: LanguageSetting):
+        if not require_login or account.signed_in(store(), request.cookies.get("pw_session")):
+            set_workspace_language(store(), data.language)
+        response = JSONResponse({"language": data.language})
+        response.set_cookie("paperwatch_lang", data.language, samesite="strict", max_age=31536000)
+        return response
 
     @app.get("/api/account/profile")
     def profile(request: Request):
@@ -274,9 +292,11 @@ def create_app(path=None, *, require_login=True):
         return response
 
     @app.post("/api/account/{action}")
-    def login(action: Literal["register", "login"], credentials: account.Credentials):
+    def login(request: Request, action: Literal["register", "login"], credentials: account.Credentials):
         token = account.authenticate(store(), credentials, action == "register")
         response = JSONResponse({"ok": True})
+        if request.cookies.get("paperwatch_lang") in ("en", "zh-CN"):
+            set_workspace_language(store(), language.get())
         response.set_cookie("pw_session", token, httponly=True, samesite="strict", max_age=86400)
         return response
 
@@ -299,10 +319,10 @@ def create_app(path=None, *, require_login=True):
         except Malformed as exc:
             fields = sorted({error["loc"][0] for error in exc.errors if error.get("loc")
                              and error["loc"][0] in TopicDraft.model_fields})
-            detail = "模型生成的课题草案未通过格式校验"
+            detail = tr("模型生成的课题草案未通过格式校验")
             if fields:
                 detail += "（" + "、".join(fields) + "）"
-            raise HTTPException(503, detail + "。请重新生成草案，或在高级配置中填写后检查配置。") from exc
+            raise HTTPException(503, detail + tr("。请重新生成草案，或在高级配置中填写后检查配置。")) from exc
         return {"draft": result.model_dump(mode="json"), **meta}
 
     @app.post("/api/topics", status_code=201)
@@ -317,15 +337,13 @@ def create_app(path=None, *, require_login=True):
         try:
             saved = store().save_topic(input.patch, topic_id, input.expected_revision)
         except ValueError:
-            raise HTTPException(409, "配置已变更，请刷新后重试") from None
+            raise HTTPException(409, tr("配置已变更，请刷新后重试")) from None
         if previous.questions != input.patch.questions:
-            saved = {**saved, "warning": "研究问题已变更，旧结论将不再计入文献库与历史比较；"
-                                         "如需保留请勿修改 RQ。"}
+            saved = {**saved, "warning": tr("研究问题已变更，旧结论将不再计入文献库与历史比较；如需保留请勿修改 RQ。")}
         warnings = contract.soft_conflicts(input.patch)
         if contract.scope_key(previous) != contract.scope_key(input.patch):
             warnings = [{"code": "scope_changed",
-                         "message": "证据契约已变更：新运行使用新 scope，"
-                                    "旧结论保留供审计。"}] + warnings
+                         "message": tr("证据契约已变更：新运行使用新 scope，旧结论保留供审计。")}] + warnings
         if warnings:
             saved = {**saved, "contract_warnings": warnings}
         return saved
@@ -334,8 +352,7 @@ def create_app(path=None, *, require_login=True):
     async def trigger(topic_id: str, input: Trigger):
         _, topic = get_topic(topic_id)
         if input.mode == "fixture" and not topic.fixture_versions:
-            raise HTTPException(422, "固定候选运行需要先配置 fixture_versions（评估模式）；"
-                                     "请改用实时运行或补充候选版本")
+            raise HTTPException(422, tr("固定候选运行需要先配置 fixture_versions（评估模式）；请改用实时运行或补充候选版本"))
         return {"run_id": service().start(topic_id, input.mode)}
 
     @app.post("/api/topics/{topic_id}/retry", status_code=202)
@@ -344,7 +361,7 @@ def create_app(path=None, *, require_login=True):
         known = store().rows("SELECT 1 FROM items i JOIN runs r ON r.id=i.run "
                              "WHERE r.topic=? AND i.version=?", (topic_id, input.version_id))
         if not known:
-            raise HTTPException(404, "该课题下没有这篇论文的运行记录")
+            raise HTTPException(404, tr("该课题下没有这篇论文的运行记录"))
         return {"run_id": service().start(topic_id, "retry", input.version_id)}
 
     @app.get("/api/topics/{topic_id}/documents")
@@ -373,7 +390,7 @@ def create_app(path=None, *, require_login=True):
     def import_reading(topic_id: str, payload: materials.ReadingList):
         revision, topic = get_topic(topic_id)
         if payload.budget and payload.budget > topic.max_cost:
-            raise HTTPException(422, "批次预算超过课题上限")
+            raise HTTPException(422, tr("批次预算超过课题上限"))
         return materials.save_reading(store(), topic_id, payload, materials.reading_preview(payload.content), revision)
 
     @app.get("/api/topics/{topic_id}/documents/{document}/original")
@@ -382,7 +399,7 @@ def create_app(path=None, *, require_login=True):
         rows = store().rows("SELECT original,filename FROM document_sources JOIN documents "
                             "ON document=id WHERE topic=? AND id=? AND original IS NOT NULL", (topic_id, document))
         if not rows:
-            raise HTTPException(404, "原件不存在")
+            raise HTTPException(404, tr("原件不存在"))
         from urllib.parse import quote
         return Response(rows[0]["original"], media_type="application/octet-stream",
                         headers={"Content-Disposition": "attachment; filename*=UTF-8''" + quote(rows[0]["filename"], safe="")})
@@ -400,9 +417,9 @@ def create_app(path=None, *, require_login=True):
                                 "WHERE a.document=? AND r.topic=? AND r.status='running'",
                                 (document, topic_id)).fetchone()
             if active:
-                raise HTTPException(409, "资料正在分析，请先停止分析或等待完成后再删除")
+                raise HTTPException(409, tr("资料正在分析，请先停止分析或等待完成后再删除"))
             if not db.execute("DELETE FROM documents WHERE topic=? AND id=?", (topic_id, document)).rowcount:
-                raise HTTPException(404, "资料不存在")
+                raise HTTPException(404, tr("资料不存在"))
         return Response(status_code=204)
 
     @app.post("/api/topics/{topic_id}/documents/{document}/analyses")
@@ -447,24 +464,24 @@ def create_app(path=None, *, require_login=True):
     async def continue_run(run_id: str):
         row = get_run(run_id)
         if not row["topic"] or not row["revision"]:
-            raise HTTPException(400, "无法继续该运行（缺少课题或配置）")
+            raise HTTPException(400, tr("无法继续该运行（缺少课题或配置）"))
         return {"run_id": service().start(row["topic"], "live", revision=row["revision"])}
 
     @app.delete("/api/runs/{run_id}", status_code=204)
     def delete_run(run_id: str):
         row = get_run(run_id)
         if row["status"] == "running":
-            raise HTTPException(409, "运行进行中，请先停止再删除")
+            raise HTTPException(409, tr("运行进行中，请先停止再删除"))
         try:
             store().delete_run(run_id)
         except ValueError:
-            raise HTTPException(409, "运行属于进行中的调查周期，请先结束周期再删除") from None
+            raise HTTPException(409, tr("运行属于进行中的调查周期，请先结束周期再删除")) from None
 
     @app.delete("/api/topics/{topic_id}", status_code=204)
     def delete_topic(topic_id: str):
         get_topic(topic_id)
         if store().rows("SELECT 1 FROM runs WHERE topic=? AND status='running'", (topic_id,)):
-            raise HTTPException(409, "该课题有运行进行中，请先停止")
+            raise HTTPException(409, tr("该课题有运行进行中，请先停止"))
         store().delete_topic(topic_id)
 
     @app.get("/api/runs/{run_id}")
@@ -489,7 +506,7 @@ def create_app(path=None, *, require_login=True):
                              (run_id,))
         stage = phase[0]["stage"] if phase else None
         row["phase"] = stage
-        row["phase_label"] = PHASES.get(stage, stage) if stage else None
+        row["phase_label"] = tr(PHASES.get(stage, stage)) if stage else None
         return row
 
     @app.post("/api/runs/{run_id}/cancel")
@@ -512,7 +529,7 @@ def create_app(path=None, *, require_login=True):
     @app.get("/api/runs/{run_id}/brief", response_class=PlainTextResponse)
     def report(run_id: str):
         if get_run(run_id)["status"] == "running":
-            raise HTTPException(409, "简报在运行结束后可用")
+            raise HTTPException(409, tr("简报在运行结束后可用"))
         return brief(store(), run_id)
 
     @app.get("/api/runs/{run_id}/matrix")
@@ -558,7 +575,7 @@ def create_app(path=None, *, require_login=True):
             deleted = db.execute("DELETE FROM meeting_briefs WHERE topic=? AND id=? AND delivered IS NULL",
                                  (topic_id, identifier))
             if not deleted.rowcount:
-                raise HTTPException(409, "该计划已交付或不存在")
+                raise HTTPException(409, tr("该计划已交付或不存在"))
         return Response(status_code=204)
 
     @app.post("/api/topics/{topic_id}/qa")
@@ -588,7 +605,7 @@ def create_app(path=None, *, require_login=True):
                         url = (f"https://arxiv.org/pdf/{row['version']}#page={page+1}" if page is not None
                                else f"https://arxiv.org/abs/{row['version']}")
                         return {**value, "source_url": url}
-        raise HTTPException(404, "未找到证据")
+        raise HTTPException(404, tr("未找到证据"))
 
     @app.get("/api/topics/{topic_id}/library")
     def library(topic_id: str, version_id: str | None = None, rq_id: str | None = None,
@@ -778,12 +795,12 @@ def create_app(path=None, *, require_login=True):
     def review(topic_id: str, input: Review):
         revision, _ = get_topic(topic_id)
         if revision != input.revision_id:
-            raise HTTPException(409, "配置已变更，请刷新后重试")
+            raise HTTPException(409, tr("配置已变更，请刷新后重试"))
         known = store().rows("SELECT 1 FROM items i JOIN runs r ON r.id=i.run "
                              "WHERE r.topic=? AND i.version=? AND i.status='verified'",
                              (topic_id, input.version_id))
         if not known:
-            raise HTTPException(404, "未找到已核查的论文")
+            raise HTTPException(404, tr("未找到已核查的论文"))
         identifier = new_id()
         store().execute("INSERT INTO reviews VALUES (?,?,?,?,?)",
                         (identifier, topic_id, input.version_id, input.action,

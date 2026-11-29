@@ -10,6 +10,7 @@ from html.parser import HTMLParser
 from fastapi import HTTPException
 from pydantic import Field
 
+from .i18n import tr
 from .domain import Schema, Short
 from .storage import new_id, now_iso
 
@@ -73,7 +74,7 @@ class ReadingList(Schema):
 def reading_preview(content):
     """Decode complete items in order, including a prefix of a truncated export."""
     if len(content.encode()) > 262144:
-        raise HTTPException(422, "阅读清单最大 256 KiB")
+        raise HTTPException(422, tr("阅读清单最大 256 KiB"))
     decoder = json.JSONDecoder()
     source = content.lstrip("\ufeff").strip()
     rows, issues = [], []
@@ -102,13 +103,13 @@ def reading_preview(content):
                     raise ValueError()
                 pos = advance(pos+1)
         if source[pos:pos+1] != "[":
-            raise HTTPException(422, "请选择条目数组或包含 items 数组的阅读清单")
+            raise HTTPException(422, tr("请选择条目数组或包含 items 数组的阅读清单"))
         pos = advance(pos+1)
         while source[pos:pos+1] != "]":
             row, pos = decoder.raw_decode(source, pos)
             rows.append(row)
             if len(rows) > 2000:
-                raise HTTPException(422, "一次最多导入 2000 条")
+                raise HTTPException(422, tr("一次最多导入 2000 条"))
             pos = advance(pos)
             if source[pos:pos+1] == "]":
                 break
@@ -118,7 +119,7 @@ def reading_preview(content):
         json.loads(source)
     except (ValueError, RecursionError) as exc:
         at = getattr(exc, "pos", pos)
-        issues.append(f"JSON 截断或格式错误（第 {at+1} 个字符附近），已读取 {len(rows)} 个完整条目")
+        issues.append(tr("JSON 截断或格式错误（第 {0} 个字符附近），已读取 {1} 个完整条目", at + 1, len(rows)))
     ids = Counter(row["id"] for row in rows if isinstance(row, dict) and isinstance(row.get("id"), str))
     result = []
     for index, row in enumerate(rows):
@@ -126,13 +127,13 @@ def reading_preview(content):
         if not isinstance(row, dict):
             row = {}
         if not isinstance(row.get("title"), str) or not row["title"].strip():
-            errors.append("缺少有效标题")
+            errors.append(tr("缺少有效标题"))
         if "id" in row and (not isinstance(row["id"], str) or not row["id"].strip()):
-            errors.append("无效 ID")
+            errors.append(tr("无效 ID"))
         elif ids.get(row.get("id"), 0) > 1:
-            errors.append("重复 ID")
+            errors.append(tr("重复 ID"))
         if "year" in row and (type(row["year"]) is not int or not 1000 <= row["year"] <= date.today().year):
-            errors.append("年份格式错误或晚于今年")
+            errors.append(tr("年份格式错误或晚于今年"))
         result.append({"index": index, "record": row, "errors": errors})
     return {"items": result, "issues": issues}
 
@@ -141,12 +142,12 @@ def save_reading(store, topic, payload, preview, revision=None):
     selected = set(payload.selected)
     eligible = {item["index"]: item["record"] for item in preview["items"] if not item["errors"]}
     if not selected or selected - eligible.keys():
-        raise HTTPException(422, "请选择通过校验的条目")
+        raise HTTPException(422, tr("请选择通过校验的条目"))
     ids = []
     with store.transaction() as db:
         db.execute("BEGIN IMMEDIATE")
         if not db.execute("SELECT 1 FROM revisions WHERE topic=?", (topic,)).fetchone():
-            raise HTTPException(404, "课题不存在")
+            raise HTTPException(404, tr("课题不存在"))
         for index in sorted(selected):
             record = eligible[index]
             content = json.dumps(record, ensure_ascii=False, sort_keys=True, indent=2)
