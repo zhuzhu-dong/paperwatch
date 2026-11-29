@@ -933,6 +933,11 @@ async function loadMeetings(){
 $("meetingForm").onsubmit=async event=>{
  event.preventDefault();const id=topic?.topic_id;
  if(!id)return;
+ if(!$("meetingDue").value){
+  $("meetingStatus").textContent=uiText("请选择交付时间。");
+  ($("meetingDueDisplay")||$("meetingDue")).focus();
+  return;
+ }
  $("meetingSave").disabled=true;
  try{
   await api("/api/topics/"+id+"/meeting-briefs","POST",{
@@ -1073,14 +1078,14 @@ function accountMode(register,write=true){
  const path=register?"/register":"/login";
  if(write && location.pathname!==path)router.push(path+location.search);
  registerOwner=register;$("accountError").textContent="";
- $("loginTab").classList.toggle("active",!register);$("registerTab").classList.toggle("active",register);
+ $("accountSwitch").textContent=register?uiText("返回登录"):uiText("注册");
  $("accountTitle").textContent=register?uiText("注册"):uiText("登录");
  $("accountHint").textContent=register?(ownerExists?"":uiText("注册后可管理本机已有的课题与资料。")):(ownerExists?"":uiText("首次使用？请选择注册创建工作区账号。"));
  $("password").autocomplete=register?"new-password":"current-password";
  $("accountSubmit").textContent=register?uiText("注册并进入"):uiText("登录");
  $("accountSubmit").disabled=register&&ownerExists;
 }
-$("loginTab").onclick=()=>accountMode(false);$("registerTab").onclick=()=>accountMode(true);
+$("accountSwitch").onclick=()=>accountMode(!registerOwner);
 async function restorePage(){
  const path=location.pathname, match=path.match(/^\/topics\/([^/]+)\/(edit|overview|monitor|library\/(papers|notes|qa|meetings))$/);
  if(match&&topics.some(t=>t.topic_id===match[1])){

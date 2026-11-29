@@ -1,4 +1,6 @@
 {
+  "返回登录": "Back to sign in",
+  "请选择交付时间。": "Choose a delivery date and time.",
   "返回论文列表": "Back to papers",
   "过程反馈与动作选择": "Process feedback and action selection",
   "跟踪过程评分实际参与多步动作选择的论文": "Track papers that use process scores to select actions in multi-step tasks",

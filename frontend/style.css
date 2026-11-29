@@ -64,3 +64,13 @@ button[aria-busy=true]::after{content:"…";margin-left:.25em}
 .topic-overview-link:hover h3,.topic-overview-link:focus-visible h3{color:#235345;text-decoration:underline}
 .overview-tab{display:inline-block;margin:0 .9rem .6rem 0}
 #overview h2{margin-top:1.5rem}
+.meeting-date-actions{display:flex;justify-content:space-between;padding:.4rem;border-top:1px solid #ddd}
+
+.login-language { margin-top: .75rem; text-align: center; }
+.login-language label { display: inline-flex; align-items: center; gap: .45rem; margin: 0; font-size: .8125rem; font-weight: 400; color: #52645a; }
+.login-language select { width: auto; margin: 0; padding: .2rem .35rem; font: inherit; color: inherit; }
+.login-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; margin-top: 1rem; }
+.login .login-actions button { margin: 0; min-height: 2.75rem; }
+.login-actions #accountSwitch { color: #235345; background: transparent; border: 1px solid #9bb4a5; }
+.login-actions #accountSwitch:hover { background: #edf3ed; }
+#accountError:empty { display: none; }

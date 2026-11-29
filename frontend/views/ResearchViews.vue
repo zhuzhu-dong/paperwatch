@@ -1,9 +1,10 @@
 <script setup lang="ts">
+import MeetingDateTime from '../components/MeetingDateTime.vue'
 import {uiText} from '../i18n'
 </script>
 <template>
 <section id="meetingsPanel" hidden><h2>{{ uiText("组会阅读简报") }}</h2>
-<form id="meetingForm"><div class="grid"><label>{{ uiText("交付时间（本地时间）") }}<input id="meetingDue" type="datetime-local" required></label>
+<form id="meetingForm"><div class="grid"><MeetingDateTime/>
 <label>{{ uiText("最多推荐篇数") }}<input id="meetingMax" type="number" min="1" max="10" value="2" required></label></div>
 <p class="note">{{ uiText("交付时，从已核查并获推荐的论文和导入资料中选读。") }}</p>
 <button id="meetingSave" class="primary">{{ uiText("安排交付") }}</button></form>
