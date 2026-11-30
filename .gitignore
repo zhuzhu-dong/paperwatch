@@ -1,4 +1,10 @@
 .env
+.env.*
+!.env.example
+*.sqlite
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
 .venv/
 .uv-cache/
 data/
@@ -7,3 +13,6 @@ __pycache__/
 *.egg-info/
 
 frontend/node_modules/
+/build/
+/dist/
+/PaperWatch.spec

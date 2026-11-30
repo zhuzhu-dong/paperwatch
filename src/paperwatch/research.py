@@ -393,10 +393,21 @@ async def investigate(gateway, paper, initial, deep, checkpoints=None, prior_fac
                                   reason=str(exc))
                 else:
                     verification = retry
-            if cacheable:
-                checkpoints.put(paper.version, "verify", digest,
-                                verification.model_dump())
-        verification = validate(gateway, state, verification)
+        try:
+            checked = validate(gateway, state, verification)
+        except ToolError as exc:
+            if str(exc) != "Missing or duplicated verification ID" or not reserve(gateway, 2, 10):
+                raise
+            gateway.event("verification_retry", version=paper.version,
+                          reason="Verification IDs do not match the configured rules or questions")
+            verification = await gateway.ask(
+                "verify", instruction + " Return exactly one entry for each configured rule ID "
+                "and research question ID. Do not use evidence IDs as rule or question IDs.",
+                data, Verification)
+            checked = validate(gateway, state, verification)
+        if cacheable:
+            checkpoints.put(paper.version, "verify", digest, verification.model_dump())
+        verification = checked
         return {"verification": verification, "pending": verification.repair_search}
 
     def can_search(state):
@@ -547,7 +558,10 @@ async def compare(gateway, paper, result, snapshot, repair_used):
         }
         instruction = (
             "Find concrete same-RQ method differences using "
-            "both sides. Suggest actionable reading, baseline or replication next steps with "
+            "both sides. A difference requires an explicit contrast on the same attribute; "
+            "a detail absent from one excerpt is not evidence that it is absent from the "
+            "paper. If both descriptions could describe the same mechanism, omit the "
+            "difference and leave the issue unresolved. Suggest actionable reading, baseline or replication next steps with "
             "conditions and unknowns. Every suggestion must list at least one applicable "
             "condition and at least one unresolved item. When the two methods can be tested as "
             "alternatives, prefer one kind=baseline suggestion for the RQ. Link the single "
@@ -592,7 +606,10 @@ async def compare(gateway, paper, result, snapshot, repair_used):
         }}
         instruction = (
             "Independently check each difference and "
-            "suggestion against the supplied evidence. Return one verdict per exact item ID in "
+            "suggestion against the supplied evidence. Verify the contrast itself, not only "
+            "the individual claims: reject a difference if the cited descriptions could "
+            "describe the same mechanism or a detail is merely absent on one side. "
+            "Return one verdict per exact item ID in "
             "its matching array, even when the verdict is insufficient. For a baseline suggestion "
             "require a justified component swap, explicit controls, unresolved questions and "
             "no unsupported performance comparison. The stricter baseline requirements do not "

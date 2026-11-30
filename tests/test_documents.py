@@ -60,7 +60,47 @@ def test_note_lifecycle(tmp_path, monkeypatch):
     asyncio.run(scenario())
 
 
-@pytest.mark.parametrize("name,text", [("a.pdf", "text"), ("a.md", " "), ("a.md", "中"*90000), ("a.md", "\x00")])
+def test_document_setup_failure_releases_running_slot(tmp_path, monkeypatch):
+    async def scenario():
+        store = Store(tmp_path / "notes.sqlite")
+        service = Application(store)
+        topic = Topic.model_validate_json(Path("fixtures/prm-smoke-topic.json").read_text())
+        ids = store.save_topic(topic)
+
+        def fail(_lines):
+            raise RuntimeError("parse failed")
+
+        monkeypatch.setattr("paperwatch.documents.filter_lines", fail)
+        created = submit(service, ids["topic_id"], ids["revision_id"], topic,
+                         ImportNote(filename="note.txt", content="Research notes", budget="0.02"))
+        await service.tasks[created["run_id"]]
+        analysis = detail(store, ids["topic_id"], created["id"])["analyses"][0]
+        assert analysis["status"] == "error" and analysis["error"] == "RuntimeError"
+        assert not store.rows("SELECT id FROM runs WHERE status='running'")
+    asyncio.run(scenario())
+
+
+def test_document_preparation_failure_records_error(tmp_path, monkeypatch):
+    async def scenario():
+        store = Store(tmp_path / "notes.sqlite")
+        service = Application(store)
+        topic = Topic.model_validate_json(Path("fixtures/prm-smoke-topic.json").read_text())
+        ids = store.save_topic(topic)
+
+        def fail(*_args):
+            raise ValueError("bad chunk metadata")
+
+        monkeypatch.setattr("paperwatch.documents.plan_chunks", fail)
+        with pytest.raises(ValueError, match="bad chunk metadata"):
+            submit(service, ids["topic_id"], ids["revision_id"], topic,
+                   ImportNote(filename="note.txt", content="Research notes", budget="0.02"))
+        row = store.rows("SELECT r.status,a.error FROM runs r JOIN document_analyses a ON a.run=r.id")[0]
+        assert row == {"status": "error", "error": "ValueError"}
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("name,text", [("a.pdf", "text"), ("a.md", " "), ("a.md", "中"*90000), ("a.md", "\x00")],
+                         ids=["unsupported-extension", "empty", "oversized", "null-byte"])
 def test_invalid_note(name, text):
     with pytest.raises(ValidationError):
         ImportNote(filename=name, content=text, budget="0.02")

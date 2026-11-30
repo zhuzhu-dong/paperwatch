@@ -66,6 +66,30 @@ class Model:
     output_rate: Decimal
 
     @classmethod
+    def from_values(cls, url, name, key, input_rate, output_rate):
+        try:
+            rates = [Decimal(str(input_rate)), Decimal(str(output_rate))]
+            if disallowed_outbound(unquote_plus(url)):
+                raise ToolError("Source request blocked by content guard")
+            parsed = urlsplit(url)
+            if (parsed.scheme != "https" or not parsed.hostname or parsed.username
+                    or parsed.password or parsed.query or parsed.fragment
+                    or not name.strip() or not key.strip()
+                    or any(not r.is_finite() or r < 0 for r in rates)):
+                raise ValueError
+            return cls(url, name, key, *rates)
+        except (ArithmeticError, ValueError):
+            raise Auth("Use a valid HTTPS model URL and finite nonnegative token prices") from None
+
+    @classmethod
+    def from_store(cls, store):
+        rows = store.rows("SELECT url,name,api_key,input_rate,output_rate FROM model_settings WHERE id=1")
+        if rows:
+            row = rows[0]
+            return cls.from_values(row["url"], row["name"], row["api_key"], row["input_rate"], row["output_rate"])
+        return cls.from_env()
+
+    @classmethod
     def from_env(cls):
         if not os.getenv("PAPERWATCH_MODEL_URL") and os.getenv("DEEPSEEK_API_KEY"):
             base = os.getenv("DEEPSEEK_BASE_URL", "https://api.deepseek.com").rstrip("/")
@@ -307,7 +331,7 @@ class Gateway:
                    field_retry=False):
         self.guard()
         if self.model is None:
-            self.model = Model.from_env()
+            self.model = Model.from_store(self.store)
         clarifications = getattr(self.topic, "clarifications", [])
         if clarifications and stage not in {"topic_draft", "document_analysis"}:
             data = {"operator_clarifications": [item.model_dump() for item in clarifications], "input": data}

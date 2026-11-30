@@ -220,9 +220,10 @@ async def extract_pages(pdf, directory, timeout=30):
         env = {key: os.environ[key] for key in ("SYSTEMROOT", "WINDIR", "PATH", "TEMP", "TMP")
                if key in os.environ}
         with open(os.devnull, "wb") as discard:
+            worker = ([sys.executable, "--pdf-worker"] if getattr(sys, "frozen", False)
+                      else [sys.executable, str(Path(__file__).with_name("pdf_worker.py"))])
             spawn = asyncio.create_task(asyncio.create_subprocess_exec(
-                sys.executable, str(Path(__file__).with_name("pdf_worker.py")), str(source),
-                str(result), stdout=discard, stderr=discard, env=env))
+                *worker, str(source), str(result), stdout=discard, stderr=discard, env=env))
             try:
                 process = await asyncio.shield(spawn)
             except asyncio.CancelledError:

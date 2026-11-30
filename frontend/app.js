@@ -12,6 +12,7 @@ const paperCards=cards("paperCards",async id=>{listScroll=window.scrollY;await d
 let listScroll=0;
 function showPaper(){
  const id=new URLSearchParams(location.search).get("paper"),item=paperItems.find(p=>p.paper.version===id)
+ $("paperTools").hidden=!!item;
  $("paperCards").hidden=!!item
  $("papers").replaceChildren()
  if(item){
@@ -28,6 +29,7 @@ function showImport(){importer.open(topic.topic_id,topic.config.name,String(topi
 $("openImport").onclick=handle(showImport)
 
 let topics = [], topic = null, run = null, after = 0, refreshing = false;
+let qaScope = null;
 const example = {name:uiText("过程反馈与动作选择"),intent:uiText("跟踪过程评分实际参与多步动作选择的论文"),background:"",mode:"focused",
  questions:[{rq_id:"rq1",text:uiText("过程评分是否实际参与多步动作选择？"),relevance_criteria:uiText("论文研究多步任务中的过程反馈与决策机制"),requirements:[uiText("过程反馈参与动作选择")]}],
  queries:[{rq_ids:["rq1"],term_groups:[["process reward model","stepwise feedback"]]}],categories:["cs.AI","cs.CL","cs.LG"],expansion:true,
@@ -80,6 +82,86 @@ function fill(value){
  const list=$("pending");list.replaceChildren();
  for(const item of pending){const li=document.createElement("li");li.textContent=item;list.append(li);}
  $("pendingWrap").hidden=!pending.length;
+ renderQuestionFields(value);
+ renderQueryFields(value);
+ renderScopeFields(value);
+}
+function intentWarnings(value){
+ if(!topic)return [];
+ const before=topic.config, warnings=[];
+ if(value.intent!==before.intent&&JSON.stringify(value.questions||[])===JSON.stringify(before.questions||[]))
+  warnings.push(uiText("研究意图已修改，但研究问题和筛选依据未变，请确认它们仍然适用。"));
+ for(const q of value.questions||[]){
+  const old=(before.questions||[]).find(item=>item.rq_id===q.rq_id);
+  if(old&&q.text!==old.text&&(q.relevance_criteria===old.relevance_criteria||JSON.stringify(q.requirements||[])===JSON.stringify(old.requirements||[])))
+   warnings.push(uiText("研究问题已修改，但相关性依据或决定性条件沿用了旧设置，请逐项检查。"));
+  const oldScope=(before.scope_contracts||[]).find(item=>item.rq_id===q.rq_id),scope=(value.scope_contracts||[]).find(item=>item.rq_id===q.rq_id);
+  if(old&&q.text!==old.text&&scope&&JSON.stringify(scope)===JSON.stringify(oldScope))
+   warnings.push(uiText("研究问题已修改，但研究范围约束未变，请检查中心概念和排除范围。"));
+ }
+ if((value.intent!==before.intent||JSON.stringify(value.questions||[])!==JSON.stringify(before.questions||[]))&&JSON.stringify(value.queries||[])===JSON.stringify(before.queries||[]))
+  warnings.push(uiText("研究方向或问题已修改，但检索词未变，请确认仍能找到目标论文。"));
+ return [...new Set(warnings)];
+}
+function renderQuestionFields(value){
+ const root=$("questionFields");root.replaceChildren();
+ const questions=value.questions||[];
+ if(!questions.length){root.append(el("p","note",uiText("生成草案后可在这里检查并修改研究问题。")));return;}
+ questions.forEach((q,index)=>{
+  const group=el("fieldset","question-fields");group.append(el("legend",null,uiText("研究问题 ")+(index+1)));
+  const fields=[["text",uiText("研究问题"),false],["relevance_criteria",uiText("相关性依据"),false],
+   ["requirements",uiText("决定性条件（每行一条）"),true],["priority",uiText("阅读优先项（每行一条，可选）"),true]];
+  for(const [key,label,multiple] of fields){
+   const wrap=el("label",null,label),input=el("textarea");input.rows=multiple?3:2;
+   input.value=multiple?(q[key]||[]).join("\n"):(q[key]||"");
+   input.oninput=()=>{try{const data=JSON.parse($("config").value||"{}");if(!data.questions?.[index])return;
+    data.questions[index][key]=multiple?input.value.split(/\r?\n/).map(s=>s.trim()).filter(Boolean):input.value;
+    $("config").value=JSON.stringify(data,null,2);if(key==="text"){renderQueryFields(data);renderScopeFields(data)}showConfig();rememberDraft()}catch{$("message").textContent=uiText("请先修正高级 JSON")}};
+   wrap.append(input);group.append(wrap);
+  }
+  root.append(group);
+ });
+}
+function updateStructured(change,refresh){
+ try{const data=JSON.parse($("config").value||"{}");change(data);$("config").value=JSON.stringify(data,null,2);
+  if(refresh)refresh(data);showConfig();rememberDraft()}
+ catch{$("message").textContent=uiText("请先修正高级 JSON")}
+}
+function renderQueryFields(value){
+ const root=$("queryFields");root.replaceChildren();const queries=value.queries||[];
+ if(!queries.length)root.append(el("p","note",uiText("尚无固定查询。")));
+ queries.forEach((query,index)=>{
+  const legacy=Array.isArray(query),groups=legacy?[query]:(query.term_groups||[]);
+  const group=el("fieldset","question-fields");group.append(el("legend",null,uiText("查询 ")+(index+1)));
+  if(!legacy){const choices=el("div");choices.append(el("p","note",uiText("关联研究问题")));
+   for(const question of value.questions||[]){const label=el("label","choice"),box=el("input");box.type="checkbox";box.checked=(query.rq_ids||[]).includes(question.rq_id);
+    box.onchange=()=>updateStructured(data=>{const ids=data.queries[index].rq_ids;data.queries[index].rq_ids=box.checked?[...ids,question.rq_id]:ids.filter(id=>id!==question.rq_id)},null);
+    label.append(box,document.createTextNode(question.text));choices.append(label)}group.append(choices)
+  }else group.append(el("p","note",uiText("旧查询关联全部研究问题；添加第二行时会转换为多组查询。")));
+  const label=el("label",null,uiText("英文检索词")),input=el("textarea");input.rows=3;input.value=groups.map(g=>g.join(", ")).join("\n");
+  input.oninput=()=>updateStructured(data=>{const parsed=input.value.split(/\r?\n/).map(line=>line.split(",").map(s=>s.trim()).filter(Boolean)).filter(g=>g.length);
+   if(legacy)data.queries[index]=parsed.length>1?{rq_ids:(data.questions||[]).map(q=>q.rq_id),term_groups:parsed}:(parsed[0]||[]);
+   else data.queries[index].term_groups=parsed},null);
+  label.append(input);group.append(label);
+  const remove=el("button",null,uiText("删除此查询"));remove.type="button";remove.onclick=()=>updateStructured(data=>data.queries.splice(index,1),renderQueryFields);group.append(remove);root.append(group);
+ });
+ $("addQuery").disabled=queries.length>=3||!(value.questions||[]).length;
+}
+$("addQuery").onclick=()=>updateStructured(data=>{data.queries=data.queries||[];if(data.queries.length<3&&data.questions?.length)data.queries.push({rq_ids:data.questions.map(q=>q.rq_id),term_groups:[]})},renderQueryFields);
+function renderScopeFields(value){
+ const root=$("scopeFields");root.replaceChildren();
+ for(const question of value.questions||[]){
+  const group=el("fieldset","question-fields");group.append(el("legend",null,question.text));
+  const scope=(value.scope_contracts||[]).find(s=>s.rq_id===question.rq_id);
+  if(!scope){const add=el("button",null,uiText("为此问题设置范围"));add.type="button";add.onclick=()=>updateStructured(data=>{data.scope_contracts=data.scope_contracts||[];data.scope_contracts.push({rq_id:question.rq_id,central_concept:"",allowed_adjacent:[],excluded_families:[],central_rules:[],central_terms:[]})},renderScopeFields);group.append(el("p","note",uiText("此问题尚无独立范围约束。")),add);root.append(group);continue}
+  for(const [key,label,multiple] of [["central_concept",uiText("核心概念"),false],["allowed_adjacent",uiText("可纳入的相邻方向（每行一条）"),true],["excluded_families",uiText("排除的方向（每行一条）"),true]]){
+   const wrap=el("label",null,label),input=el("textarea");input.rows=multiple?3:2;input.value=multiple?(scope[key]||[]).join("\n"):(scope[key]||"");
+   input.oninput=()=>updateStructured(data=>{const entry=(data.scope_contracts||[]).find(s=>s.rq_id===question.rq_id);if(entry)entry[key]=multiple?input.value.split(/\r?\n/).map(s=>s.trim()).filter(Boolean):input.value},null);
+   wrap.append(input);group.append(wrap);
+  }
+  if((scope.central_rules||[]).length||(scope.central_terms||[]).length)group.append(el("p","note",uiText("已有的高级规则和术语会保留，可在高级配置中查看。")));
+  const remove=el("button",null,uiText("移除此范围约束"));remove.type="button";remove.onclick=()=>updateStructured(data=>{data.scope_contracts=(data.scope_contracts||[]).filter(s=>s.rq_id!==question.rq_id)},renderScopeFields);group.append(remove);root.append(group);
+ }
 }
 $("scheduleMode").onchange=()=>{
  const repeat=$("scheduleMode").value==="repeat";$("intervalLabel").hidden=!repeat;
@@ -103,7 +185,7 @@ function compose(){
 }
 function updateSave(){
  const value=compose();
- const needsDraft=!value.questions?.length||!value.queries?.length;
+ const needsDraft=!value.questions?.length;
  $("save").disabled=!value.name||!value.intent;
  $("save").textContent=needsDraft?uiText("生成草案并检查配置"):uiText("检查配置");
 }
@@ -130,6 +212,7 @@ function showConfig(){
  for(const item of confirmations)lines.push(uiText("待确认 · ")+item);
  if(draftMeta)lines.push(draftMeta);
  $("reviewConfig").textContent=lines.join("\n");
+ $("questionEditNotice").textContent=intentWarnings(value).join(" ");
  }catch{$("reviewConfig").textContent="";}
  updateSave();
 }
@@ -154,7 +237,7 @@ function handle(fn){return async event=>{
  finally{button?.removeAttribute("aria-busy")}
 };}
 function option(value,label){return new Option(label,value);}
-function selectRun(value){progress.status="";if(value!==run)progress.step=0;run=value||null;after=0;$("report").replaceChildren();$("viewBrief").textContent=uiText("查看简报");$("viewBrief").hidden=true;$("events").textContent="";$("brief").hidden=true;$("status").textContent="";}
+function selectRun(value){$("runEmpty").hidden=!!value;$("stop").hidden=true;progress.status="";if(value!==run)progress.step=0;run=value||null;after=0;$("report").replaceChildren();$("unfinishedPapers").replaceChildren();$("viewBrief").textContent=uiText("查看简报");$("viewBrief").hidden=true;$("events").textContent="";$("brief").hidden=true;$("status").textContent="";}
 async function loadTopics(selected){
  topics=await api("/api/topics");
  $("topic").replaceChildren(option("",uiText("新课题")),...topics.map(t=>option(t.topic_id,t.config.name)));
@@ -183,14 +266,14 @@ $("noteList").onchange=handle(viewNote);
 $("closeNote").onclick=async()=>{await detailLink("document",null);
  await resetNotes(); $("docCards").querySelector("button")?.focus();
 };
-async function actionDialog(title,message,withNote=false){
+async function actionDialog(title,message,withNote=false,acceptLabel=null){
  const dialog=$("actionDialog");
  $("actionTitle").textContent=title;
  $("actionText").textContent=message;
  $("actionInputLabel").hidden=!withNote;
  $("actionInput").value="";
- $("actionSubmit").textContent=withNote?uiText("保存备注"):uiText("确认删除");
- $("actionSubmit").className=withNote?"primary":"danger";
+ $("actionSubmit").textContent=acceptLabel||(withNote?uiText("保存备注"):uiText("确认删除"));
+ $("actionSubmit").className=(withNote||acceptLabel)?"primary":"danger";
  dialog.returnValue="";
  const closed=new Promise(resolve=>dialog.addEventListener("close",resolve,{once:true}));
  dialog.showModal();
@@ -221,6 +304,7 @@ async function viewNote(){
  const lines=doc.analyses.find(a=>a.result?.source_lines)?.result.source_lines || doc.content.replace(/\r\n?/g,"\n").split("\n"), source=$("noteSource"), output=$("noteResult");
  $("sourceDetails").open=false; source.textContent=lines.map((line,i)=>(i+1)+"  "+line).join("\n"); output.replaceChildren();
  function button(label,fn){const b=el("button",null,label); b.onclick=handle(fn);output.append(b);}
+ button(uiText("针对这份资料提问"),()=>askAboutDocument(doc));
  if(doc.kind==="html"||doc.kind==="pdf"){
   const original=el("a",null,uiText("下载原件"));original.href=path+"/original";output.append(original);
   if(doc.arxiv)output.append(" · ",arxivLink(doc.arxiv,null,uiText("查看关联论文")));
@@ -288,8 +372,10 @@ async function viewNote(){
 async function changeTopic(){
  clearTimeout(meetingTimer);meetingToken++;$("meetingForm").reset();$("meetingList").replaceChildren();$("meetingStatus").textContent="";
  $("qaForm").reset();$("qaAnswers").replaceChildren();$("qaStatus").textContent="";
+ qaScope=null;$("qaScope").hidden=true;
  draftSuggestions={};draftAnswers={};$("draftBudget").value="0.10";
  topic=topics.find(t=>t.topic_id===$("topic").value)||null;
+ $("rq").replaceChildren(option("",uiText("全部")),...(topic?.config.questions||[]).map(q=>option(q.rq_id,q.text)));
  confirmations=topic?.config.pending_confirmations||[];draftMeta="";
  config(topic?.config||blank);
  await resetNotes();
@@ -367,7 +453,17 @@ async function refresh(){
  Object.assign(progress,{status:state.status,phase:state.phase_label||state.phase,counts:state.counts});
  $("status").textContent=["$"+state.cost,...(state.accounting?[uiText("已确认 $")+state.accounting.actual,uiText("估算 $")+state.accounting.estimated]:[]),uiText("请求 ")+state.requests,...state.counts.map(c=>c.status+" "+c.count)].filter(Boolean).join(" · ");
  for(const event of events){after=event.id;$("events").textContent+=eventLine(event)+"\n";}
+ $("stop").hidden=state.status!=="running";
  const briefable=["completed","partial","error","cancelled","interrupted"].includes(state.status);
+ const unfinished=$("unfinishedPapers");unfinished.replaceChildren();
+ if(briefable && state.unfinished?.length){
+  unfinished.append(el("h3",null,uiText("尚未完成的论文")),el("p","note",uiText("这些论文尚无研究结论；可以重新调查。")));
+  for(const item of state.unfinished){
+   const row=el("div","finding");row.append(arxivLink(item.version,null,item.title||item.version),el("span","note"," · "+(item.status==="error"?uiText("调查失败"):uiText("延期"))));
+   const retry=el("button",null,uiText("重新调查"));retry.onclick=handle(async()=>{const value=await api(selected()+"/retry","POST",{version_id:item.version});selectRun(value.run_id);await loadRuns();$("runs").value=value.run_id;await refresh();});
+   row.append(retry);unfinished.append(row);
+  }
+ }
  $("viewBrief").hidden=!briefable;$("brief").hidden=!briefable;$("brief").href="/api/runs/"+id+"/brief";
  if(briefable && lastTerminal!==id+"|"+state.status){
   lastTerminal=id+"|"+state.status;
@@ -412,8 +508,16 @@ $("save").onclick=handle(async()=>{
  let data=compose();
  if($("scheduleMode").value==="repeat"&&(!Number.isInteger(data.interval_minutes)||data.interval_minutes<30||data.interval_minutes>43200))throw Error(uiText("监测间隔应为 30 至 43200 的整数分钟"));
  if(!data.name)throw Error(uiText("请填写课题名称"));
- if(!data.questions||!data.questions.length||!data.queries||!data.queries.length)
+ if(!data.questions||!data.questions.length)
  { $("save").disabled=true;try{await generateDraft();data=compose()}finally{updateSave()} }
+ if(!data.queries?.length)throw Error(uiText("请至少添加一条检索查询。"));
+ for(const query of data.queries){
+  const legacy=Array.isArray(query),groups=legacy?[query]:query.term_groups;
+  if(!legacy&&(!Array.isArray(query.rq_ids)||!query.rq_ids.length))throw Error(uiText("每条查询至少关联一个研究问题。"));
+  if(!Array.isArray(groups)||!groups.length||groups.length>(legacy?1:3)||groups.some(g=>!Array.isArray(g)||!g.length||g.length>(legacy?6:4)||g.some(term=>!/^[a-zA-Z0-9][a-zA-Z0-9 -]{0,79}$/.test(term))))
+   throw Error(uiText("请检查检索词：每条查询最多三组，每组最多四个英文词组；只能使用字母、数字、空格和连字符。"));
+ }
+ for(const scope of data.scope_contracts||[])if(!scope.central_concept?.trim())throw Error(uiText("请填写范围的核心概念，或移除该范围约束。"));
  reviewAndStart(data);
 });
 async function persistTopic(data,startLive){
@@ -424,7 +528,7 @@ async function persistTopic(data,startLive){
   $("message").textContent=(saved.warning?saved.warning+uiText("；"):"")+
    uiText("契约警告：")+saved.contract_warnings.map(item=>item.message).join(uiText("；"));
  await loadTopics(saved.topic_id);
- if(!startLive){navigate("home");return}
+ if(!startLive){await openTopic(saved.topic_id,"overview");return}
  navigate("monitor");
  const started=await api(selected()+"/runs","POST",{mode:"live"});
  selectRun(started.run_id);await loadRuns();await refresh();
@@ -436,9 +540,11 @@ $("stop").onclick=handle(async()=>{if(run)await api("/api/runs/"+run+"/cancel","
 $("runs").onchange=handle(async()=>{selectRun($("runs").value);await refresh();});
 $("library").onclick=handle(()=>loadLibrary(true));
 $("more").onclick=handle(()=>loadLibrary(false));
-for(const id of ["sort","decision","priority","rq"]){$(id).onchange=handle(()=>loadLibrary(true));}
-$("search").addEventListener("keydown",e=>{if(e.key==="Enter")handle(()=>loadLibrary(true))();});
-$("viewBrief").onclick=handle(async()=>{if(!run)return;if($("report").childElementCount){$("report").replaceChildren();$("viewBrief").textContent=uiText("查看简报");return}const text=await fetchText("/api/runs/"+run+"/brief");renderBrief(text);$("viewBrief").textContent=uiText("收起简报");$("report").scrollIntoView({behavior:"smooth"});});
+for(const id of ["sort","decision","priority","rq","excluded"]){$(id).onchange=handle(()=>loadLibrary(true));}
+let searchTimer;
+$("search").addEventListener("input",()=>{clearTimeout(searchTimer);searchTimer=setTimeout(handle(()=>loadLibrary(true)),300)});
+$("search").addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();clearTimeout(searchTimer);handle(()=>loadLibrary(true))()}});
+$("viewBrief").onclick=handle(async()=>{if(!run)return;if($("report").childElementCount){$("report").replaceChildren();$("viewBrief").textContent=uiText("查看简报");return}await openReading(run);});
 async function deleteTopic(t){
  if(!await actionDialog(uiText("删除课题？"),uiText("删除课题「")+t.config.name+uiText("」及其论文、笔记、运行记录和配置版本？此操作不可撤销。")))return;
  await api("/api/topics/"+t.topic_id,"DELETE",{});await loadTopics();navigate("home");
@@ -473,13 +579,13 @@ function verdictClass(v){
  return "";
 }
 function readingStatusLabel(status){
- return {verified:uiText("已核实"),unsupported:uiText("未核实（未获支持）"),uncited:uiText("未核实（未引用）"),abstract_only:uiText("摘要级未核实")}[status]||status||"—";
+ return {verified:uiText("原文支持"),unsupported:uiText("未核实（未获支持）"),uncited:uiText("未核实（未引用）"),abstract_only:uiText("摘要级未核实")}[status]||status||"—";
 }
 function renderReadingCard(reading, version){
  const labels={method:uiText("方法"),contribution:uiText("贡献"),baseline:uiText("基线"),metric:uiText("指标"),limitation:uiText("局限")};
  const card=el("div","reading");
  card.append(el("div","reading-head",uiText("阅读卡片 · ")+(reading.level==="fulltext"?uiText("全文"):uiText("摘要级"))+
-  " · "+(reading.verified?uiText("已核实"):uiText("未全部核实"))));
+  " · "+(reading.verified?uiText("原文支持"):uiText("未全部核实"))));
  for(const key of Object.keys(labels)){
   const field=(reading.fields||{})[key]||{};
   if(!field.text){card.append(el("div","reading-field missing",labels[key]+uiText(" · 未提供")));continue;}
@@ -497,60 +603,90 @@ function renderReadingCard(reading, version){
  return card;
 }
 function renderLibraryItem(item, reviews){
- const paper=item.paper||{}, article=el("article");
- const head=el("div");
- const recommendation=item.recommendation||{};
- const relationValues=Object.values(item.relatedness||{}).filter(r=>r!=="legacy");
- let extra="";
- if(relationValues.length)extra+=uiText(" · 关联 ")+relationValues.join("/");
- if(recommendation.depth)extra+=uiText(" · 推荐深度 ")+recommendation.depth+(recommendation.abstract_only?uiText("（仅摘要）"):"");
- head.append(arxivLink(paper.version,null,paper.title||paper.version));
- head.append(document.createTextNode(" "), decisionBadge(item.decision),
-  el("span",null,uiText(" · 优先级 ")+(item.priority||"—")+uiText(" · 证据 ")+(item.evidence_status||"—")+
-   uiText(" · 历史比较 ")+((item.comparison||{}).status||"—")+extra));
- article.append(head);
- if(item.reason)article.append(el("div","plain",uiText("阅读理由 · ")+item.reason));
+ const paper=item.paper||{}, article=el("article","paper-detail");
+ const head=el("header","paper-detail-head"), title=el("h2");
+ title.append(arxivLink(paper.version,null,paper.title||paper.version));
+ head.append(decisionBadge(item.decision),title,el("p","note",paper.version));article.append(head);
+ const askPaper=el("button",null,uiText("针对这篇论文提问"));askPaper.onclick=handle(()=>askAboutPaper(paper));article.append(askPaper);
+ const reason=(item.relevance||[]).find(m=>m.reason)?.reason||item.reason;
+ if(reason)article.append(el("p","paper-reason",reason));
  if(item.reading&&Object.values(item.reading.fields||{}).some(f=>f&&f.text))article.append(renderReadingCard(item.reading,paper.version));
+ const cmp=item.comparison||{};
+ const factsById=new Map((item.facts||[]).map(f=>[f.id,{...f,version:paper.version}]));
+ for(const [id,fact] of Object.entries(item.history||{}))factsById.set(id,fact);
+ function sources(ids){
+  const available=[...new Set(ids)].map(id=>factsById.get(id)).filter(Boolean);
+  if(!available.length)return null;
+  const detail=el("details","comparison-sources");detail.append(el("summary",null,uiText("查看依据论文与原文")));
+  for(const fact of available){
+   const block=el("div","source-fact");block.append(arxivLink(fact.version,null,fact.version),el("p",null,fact.statement));
+   for(const e of fact.evidence||[]){
+    const label=(e.page_index===null||e.page_index===undefined)?uiText("摘要"):uiText("第 ")+(e.page_index+1)+uiText(" 页");
+    const quote=el("details");quote.append(el("summary",null,label),el("blockquote",null,e.quote||""),arxivLink(fact.version,e.page_index,uiText("打开来源")+" ↗"));block.append(quote);
+   }
+   detail.append(block);
+  }
+  return detail;
+ }
+ if((cmp.deltas||[]).length||(cmp.suggestions||[]).length){
+  const section=el("details","fold paper-section");section.append(el("summary",null,uiText("跨论文比较与建议（需核对）")));
+  section.append(el("p","note",uiText("跨论文比较由模型根据选取的片段生成，可能遗漏上下文；用于研究判断前请核对两侧原文。")));
+  for(const d of cmp.deltas||[]){section.append(el("p",null,d.rationale));const refs=sources([...(d.current_ids||[]),...(d.baseline_ids||[])]);if(refs)section.append(refs);}
+  for(const s of cmp.suggestions||[]){
+   section.append(el("p",null,s.text));
+   if((s.conditions||[]).length) section.append(el("p","note",uiText("适用条件：")+s.conditions.join(uiText("；"))));
+   if((s.unknowns||[]).length) section.append(el("p","note",uiText("仍需确认：")+s.unknowns.join(uiText("；"))));
+   const refs=sources([...(s.claim_ids||[]),...(s.delta_indices||[]).flatMap(index=>{const d=(cmp.deltas||[]).find(d=>d.index===index);return d?[...(d.current_ids||[]),...(d.baseline_ids||[])]:[]})]);if(refs)section.append(refs);
+  }
+  article.append(section);
+ }
+ if((item.unresolved_gaps||[]).length){
+  const section=el("section","paper-section");section.append(el("h3",null,uiText("仍需确认")));
+  const list=el("ul");for(const gap of item.unresolved_gaps)list.append(el("li",null,gap));section.append(list);article.append(section);
+ }
+ if((item.facts||[]).length){
+  const section=el("section","paper-section");section.append(el("h3",null,uiText("原文依据")),el("p","note",uiText("这些是模型认为原文支持的陈述；请结合原文判断。")));
+  for(const fact of item.facts){
+   const detail=el("details","evidence-entry"), summary=el("summary",null,fact.statement);detail.append(summary);
+   for(const e of fact.evidence||[]){
+    const label=(e.page_index===null||e.page_index===undefined)?uiText("摘要"):uiText("第 ")+(e.page_index+1)+uiText(" 页");
+    const quote=el("blockquote",null,e.quote||"");detail.append(quote,arxivLink(paper.version,e.page_index,label+" ↗"));
+   }
+   section.append(detail);
+  }
+  article.append(section);
+ }
+ const audit=el("details","fold paper-section"), auditBody=el("div");audit.append(el("summary",null,uiText("查看判断细节")),auditBody);article.append(audit);
  for(const [rq, relation] of Object.entries(item.relatedness||{}))
-  if(relation!=="core"&&relation!=="legacy")article.append(el("div","plain",uiText("关联（")+rq+" · "+relation+uiText("）")));
- for(const m of item.relevance||[]) article.append(el("div","plain",uiText("关联判断（")+m.id+" · "+m.verdict+uiText("）· ")+(m.reason||"")));
+  if(relation!=="core"&&relation!=="legacy")auditBody.append(el("div","plain",uiText("关联（")+rq+" · "+relation+uiText("）")));
+ for(const m of item.relevance||[]) auditBody.append(el("div","plain",uiText("关联判断（")+m.id+" · "+m.verdict+uiText("）· ")+(m.reason||"")));
  const details={}; for(const d of item.rule_details||[]) details[d.id]=d;
  const ruleLabel={satisfied:uiText("满足"),violated:uiText("未满足"),unknown:uiText("证据不足"),not_triggered:uiText("不适用")};
  Object.values(item.questions||{}).forEach((q,i)=>{
   (q.requirements||[]).forEach((req,j)=>{
    const rid="R"+(i+1)+"."+(j+1), d=details[rid]||{}, verdict=ruleLabel[d.verdict]||d.verdict||"—";
-   article.append(el("div","plain "+verdictClass(verdict),uiText("决定性条件（")+rid+" · "+verdict+uiText("）· ")+req+(d.reason?" · "+d.reason:"")));
+   auditBody.append(el("div","plain "+verdictClass(verdict),uiText("决定性条件（")+rid+" · "+verdict+uiText("）· ")+req+(d.reason?" · "+d.reason:"")));
   });
  });
  (item.exclusions||[]).forEach((ex,pos)=>{
   const rid="X"+(pos+1), d=details[rid]||{};
   const label={violated:uiText("命中排除"),not_triggered:uiText("明确未命中"),unknown:uiText("待确认")}[d.verdict]||d.verdict||"—";
-  article.append(el("div","plain "+verdictClass(label),uiText("排除规则（")+rid+" · "+label+uiText("）· ")+ex+(d.reason?" · "+d.reason:"")));
+  auditBody.append(el("div","plain "+verdictClass(label),uiText("排除规则（")+rid+" · "+label+uiText("）· ")+ex+(d.reason?" · "+d.reason:"")));
  });
- for(const gap of item.unresolved_gaps||[]) article.append(el("div","plain v-warn",uiText("待确认 · ")+gap));
- for(const fact of item.facts||[]){
-  article.append(el("div","plain",uiText("原文事实 · ")+fact.statement));
-  for(const e of fact.evidence||[]){
-   const label=(e.field||"")+((e.page_index===null||e.page_index===undefined)?"":uiText(" 第 ")+(e.page_index+1)+uiText(" 页"));
-   const quote=el("blockquote",null,(e.quote||"").slice(0,300)+((e.quote||"").length>300?"…":""));
-   const inspect=el("button","line-ref",label);inspect.onclick=()=>evidencePanel.show(paper.title,e.quote,arxivLink(paper.version,e.page_index,"").href);quote.prepend(inspect);
-   article.append(quote);
-  }
- }
- const cmp=item.comparison||{};
- for(const d of cmp.deltas||[]) article.append(el("div","plain",uiText("研究差异 · ")+d.rationale));
- for(const s of cmp.suggestions||[]) article.append(el("div","plain",uiText("建议 · ")+s.text+uiText(" · 条件 ")+((s.conditions||[]).join(uiText("；"))||"—")+uiText(" · 未知 ")+((s.unknowns||[]).join(uiText("；"))||"—")));
- for(const f of Object.values(item.history||{})) article.append(el("div","plain",uiText("历史事实 · ")+f.statement+" · "+f.version));
- for(const r of (reviews||[]).filter(r=>r.version_id===paper.version)) article.append(el("div","plain",uiText("人工复核 · ")+r.action+(r.note?" · "+r.note:"")));
- for(const action of ["confirm","exclude","note","restore","retry"]){
+ for(const f of Object.values(item.history||{})) auditBody.append(el("div","plain",uiText("历史事实 · ")+f.statement+" · "+f.version));
+ const personal=el("section","paper-section");personal.append(el("h3",null,uiText("我的记录")));
+ if(item.review_note)personal.append(el("p",null,item.review_note));
+ else personal.append(el("p","note",uiText("还没有备注。")));
+ const actions=el("div","actions");personal.append(actions);article.append(personal);
+ for(const action of ["confirm",item.excluded?"restore":"exclude","note","retry"]){
   const button=el("button",null,{confirm:uiText("确认"),exclude:uiText("排除"),note:uiText("备注"),restore:uiText("恢复"),retry:uiText("重试")}[action]);
   button.onclick=handle(async()=>{
-   if(action==="retry"){const value=await api(selected()+"/retry","POST",{version_id:paper.version});selectRun(value.run_id);await loadRuns();await refresh();}
+   if(action==="retry"){const current=topic.topic_id;const value=await api(selected()+"/retry","POST",{version_id:paper.version});await openTopic(current,"monitor");selectRun(value.run_id);await loadRuns();$("runs").value=value.run_id;await refresh();}
    else{const note=action==="note"?await actionDialog(uiText("论文备注"),paper.title||paper.version,true):null;if(action==="note"&&!note)return;
     await api(selected()+"/reviews","POST",{revision_id:topic.revision_id,version_id:paper.version,action,note});
     $("message").textContent=uiText("已保存人工复核");await loadLibrary(true);}
   });
-  article.append(button);
+  actions.append(button);
  }
  return article;
 }
@@ -562,13 +698,15 @@ async function loadLibrary(reset){
   q:$("search").value.trim(),sort:$("sort").value,offset:libOffset,limit:20});
  for(const key of ["rq_id","decision","priority","q","sort"])if(!query.get(key))query.delete(key);
  const data=await api(root+"/library?"+query);
+ const pageCount=data.items.length;
  const version=new URLSearchParams(location.search).get("paper");
  if(version&&!data.items.some(item=>item.paper.version===version)){
   const detail=await api(root+"/library?include_excluded=true&version_id="+encodeURIComponent(version));
   data.items.push(...detail.items);
  }
  if(!topic||root!==selected())return;
- libTotal=data.total;libOffset+=data.items.length;
+ $("paperTotal").textContent=String(data.total);
+ libTotal=data.total;libOffset+=pageCount;
  paperItems=reset?data.items:[...paperItems,...data.items];paperReviews=data.reviews;
  paperCards(paperItems.map(item=>({id:item.paper.version,title:item.paper.title,status:decisionBadge(item.decision).textContent,summary:item.reason})));
  showPaper();
@@ -587,43 +725,127 @@ async function loadDeferred(){
  for(const item of data.items){
   const li=el("li");
   li.append(arxivLink(item.version,null,(item.title||item.version)+" "));
-  li.append(el("span","note",item.version+" · "+(item.reason||"")));
+  li.append(el("span","note",item.version+" · "+(item.state==="aged"?uiText("多次调查失败，等待手动重试"):item.state==="active"?uiText("正在调查"):uiText("等待调查"))));
   const retry=el("button",null,uiText("重试这篇"));
   retry.onclick=handle(async()=>{const v=await api(selected()+"/retry","POST",{version_id:item.version});selectRun(v.run_id);await loadRuns();await refresh();});
-  li.append(retry);list.append(li);
+  if(item.state!=="active")li.append(retry);list.append(li);
  }
  panel.append(list);
 }
 function scheduleLabel(t){
  if(!t.config.interval_minutes)return uiText("单次运行 · 本轮结束后需手动启动下一轮");
  const due=t.next_due?new Date(t.next_due).toLocaleString(document.documentElement.lang):uiText("正在安排");
- return uiText("持续监测 · 每 ")+t.config.interval_minutes+uiText(" 分钟 · 下次自动运行：")+due;
+ if(t.next_due&&new Date(t.next_due).getTime()<=Date.now())return uiText("已到预定时间，等待启动；如持续等待，请检查模型设置或其他进行中的任务。")+" · "+due;
+ const minutes=t.config.interval_minutes, interval=minutes%1440===0?(minutes/1440)+uiText(" 天"):minutes%60===0?(minutes/60)+uiText(" 小时"):minutes+uiText(" 分钟");
+ return uiText("持续监测 · 每 ")+interval+uiText(" · 下次自动运行：")+due;
 }
 async function loadEstimate(){
  if(!topic){$("estimate").textContent="";$("schedule").textContent="";return;}
  const data=await api("/api/topics/"+topic.topic_id+"/estimate");
  $("estimate").textContent=uiText("预计再跑一轮 ≈ ")+(data.estimate?("$"+data.estimate):"—")+uiText("（上限 $")+data.cap+uiText("）· 延期 ")+data.deferred_count+uiText(" 篇");
  $("schedule").textContent=scheduleLabel(topic);
+ $("stopTracking").hidden=!topic.config.interval_minutes;
 }
+async function stopTracking(current){
+ const selectedRun=run;
+ await api("/api/topics/"+current.topic_id+"/tracking/stop","POST",{expected_revision:current.revision_id});
+ const selectedId=topic?.topic_id||"";
+ await loadTopics(selectedId);
+ $("message").textContent=uiText("已停止后续自动监测；正在进行的调查会继续。如需中止，请在调查进展中选择“停止本轮”。");
+ if(screenName==="overview"&&topic?.topic_id===current.topic_id)await showOverview();
+ if(screenName==="monitor"&&topic?.topic_id===current.topic_id){await loadEstimate();if(selectedRun){selectRun(selectedRun);$("runs").value=selectedRun;await refresh()}}
+}
+$("stopTracking").onclick=handle(()=>stopTracking(topic));
 async function showBrief(runId){
- selectRun(runId);await refresh();
- const text=await fetchText("/api/runs/"+runId+"/brief");renderBrief(text);$("viewBrief").textContent=uiText("收起简报");
- $("report").scrollIntoView({behavior:"smooth"});
+ selectRun(runId);if(![...$("runs").options].some(o=>o.value===runId))$("runs").append(option(runId,uiText("历史调查")));$("runs").value=runId;await refresh();
+ await openReading(runId);
+}
+async function openReading(runId){
+ const data=await api("/api/runs/"+runId+"/reading");if(run!==runId)return;
+ const root=$("report");root.replaceChildren();root.append(el("h2",null,uiText("本轮阅读建议")));
+ if(data.status!=="completed")root.append(el("p","note",uiText("本轮未完全结束，未调查的论文不代表不相关。")));
+ if(data.counts?.unfinished)root.append(el("p","note",uiText("未完成调查：{0} 篇").replace("{0}",String(data.counts.unfinished))));
+ if((data.coverage||[]).some(c=>c.coverage!=="complete"))root.append(el("p","v-warn",uiText("部分检索未完成，不能据此判断是否还有相关论文。")));
+ for(const q of data.questions||[])root.append(el("p","reading-question",q.text));
+ if(!data.items.length)root.append(el("p","empty",uiText("本轮没有可展示的推荐或待复核论文。")));
+ const history=new Map((data.history||[]).map(f=>[f.id,f]));
+ for(const item of data.items){
+  const paper=item.paper||{}, section=el("article","brief-paper"), heading=el("h3");
+  heading.append(arxivLink(paper.version,null,paper.title||paper.version));
+  section.append(decisionBadge(item.decision),heading);
+  const reason=(item.relevance||[]).find(m=>m.reason)?.reason||item.reason;
+  if(reason)section.append(el("p",null,reason));
+  const level=(item.reading||{}).level;
+  section.append(el("p","note",level==="fulltext"?uiText("已调查全文中的相关片段"):level==="abstract"?uiText("仅依据摘要，尚未调查全文"):uiText("调查深度未记录，请查看完整报告")));
+  for(const gap of item.unresolved_gaps||[])section.append(el("p","note",uiText("仍需确认：")+gap));
+  const facts=new Map((item.facts||[]).map(f=>[f.id,{...f,version:paper.version}]));
+  for(const [id,fact] of history)facts.set(id,fact);
+  const showSources=(ids)=>{
+   const entries=[...new Set(ids)].map(id=>facts.get(id)).filter(Boolean);if(!entries.length)return null;
+   const detail=el("details","comparison-sources");detail.append(el("summary",null,uiText("查看依据论文与原文")));
+   for(const fact of entries){const block=el("div","source-fact");block.append(arxivLink(fact.version,null,fact.version),el("p",null,fact.statement));
+    for(const e of fact.evidence||[]){const label=e.page_index==null?uiText("摘要"):uiText("第 ")+(e.page_index+1)+uiText(" 页");const passage=el("details");passage.append(el("summary",null,label),el("blockquote",null,e.quote||""),arxivLink(fact.version,e.page_index,uiText("打开来源")+" ↗"));block.append(passage)}detail.append(block)}
+   return detail;
+  };
+  const keyFacts=(item.facts||[]).filter(f=>f.decision_basis);
+  const refs=showSources(keyFacts.map(f=>f.id));if(refs)section.append(refs);
+  const cmp=item.comparison||{};
+  if((cmp.deltas||[]).length||(cmp.suggestions||[]).length){
+   const comparison=el("details","fold");comparison.append(el("summary",null,uiText("跨论文比较与建议（需核对）")),el("p","note",uiText("跨论文比较由模型根据选取的片段生成，可能遗漏上下文；用于研究判断前请核对两侧原文。")));
+   for(const delta of cmp.deltas||[]){comparison.append(el("p",null,delta.rationale));const refs=showSources([...(delta.current_ids||[]),...(delta.baseline_ids||[])]);if(refs)comparison.append(refs)}
+   for(const suggestion of cmp.suggestions||[]){comparison.append(el("p",null,suggestion.text));
+    if((suggestion.conditions||[]).length)comparison.append(el("p","note",uiText("适用条件：")+suggestion.conditions.join(uiText("；"))));
+    if((suggestion.unknowns||[]).length)comparison.append(el("p","note",uiText("仍需确认：")+suggestion.unknowns.join(uiText("；"))));
+    const ids=[...(suggestion.claim_ids||[])];for(const index of suggestion.delta_indices||[]){const d=(cmp.deltas||[]).find(d=>d.index===index);if(d)ids.push(...(d.current_ids||[]),...(d.baseline_ids||[]))}const refs=showSources(ids);if(refs)comparison.append(refs);
+   }
+   section.append(comparison);
+  }
+  if(topic&&topic.revision_id===data.revision_id){const link=el("a",null,uiText("在论文库中打开并记录判断")+" ↗");link.href="/topics/"+topic.topic_id+"/library/papers?paper="+encodeURIComponent(paper.version);section.append(link);const ask=el("button",null,uiText("针对这篇论文提问"));ask.onclick=handle(()=>askAboutPaper(paper));section.append(ask)}
+  else if(topic){
+   if(item.currently_excluded)section.append(el("p","note",uiText("这篇论文曾被排除；新结果仍会隐藏，需在论文库显示已排除条目后恢复。")));
+   const retry=el("button",null,uiText("按当前问题重新调查"));retry.onclick=handle(async()=>{
+    const current=topic, revision=current.revision_id;
+    const message=uiText("将使用当前研究问题和设置重新调查这篇论文，单次模型费用上限为 $")+current.config.max_cost+uiText("。旧判断不会自动成为新证据。");
+    if(!await actionDialog(uiText("重新调查这篇论文？"),message,false,uiText("开始调查")))return;
+    if(topic?.topic_id!==current.topic_id||topic?.revision_id!==revision)throw Error(uiText("课题设置已变化，请刷新后重试。"));
+    const value=await api(selected()+"/retry","POST",{version_id:paper.version,expected_revision:revision});selectRun(value.run_id);await loadRuns();$("runs").value=value.run_id;await refresh();
+   });section.append(retry);
+  }
+  root.append(section);
+ }
+ root.append(el("p","note",uiText("结论仅基于本轮访问的来源和当时的历史证据；原文支持不等于独立验证。")));
+ if((data.coverage||[]).length){
+  const coverage=el("details","fold"),summary=el("summary",null,uiText("查看检索范围与覆盖"));coverage.append(summary,el("p","note",uiText("覆盖只描述这些查询在指定时间窗内观察到的来源返回，不代表领域检索完整。")));
+  for(const c of data.coverage){const line=el("div","finding");line.append(el("p",null,(c.origin==="base"?uiText("固定查询"):uiText("扩展查询"))+" · "+(c.coverage==="complete"?uiText("已观察完整窗口"):uiText("窗口未完整观察"))+" · "+String(c.candidates)+uiText(" 篇候选")),el("p","note",(c.start||"—")+" → "+(c.end||"—")),el("p","note",c.query||""));coverage.append(line)}root.append(coverage);
+ }
+ const full=el("details","fold"),body=el("div");full.append(el("summary",null,uiText("查看完整报告与调查明细")),body);root.append(full);
+ full.ontoggle=handle(async()=>{if(full.open&&!body.childElementCount){const text=await fetchText("/api/runs/"+runId+"/brief");renderBrief(text,body)}});
+ $("viewBrief").textContent=uiText("收起简报");root.scrollIntoView({behavior:"smooth"});
 }
 async function loadHistory(){
  const panel=$("historyPanel");panel.replaceChildren();
  if(!topic)return;
- const data=await api("/api/topics/"+topic.topic_id+"/history?limit=50");
+ const id=topic.topic_id, data=await api("/api/topics/"+id+"/history?limit=50");
+ if(topic?.topic_id!==id)return;
  panel.append(el("h3",null,uiText("历史运行 · ")+data.total+uiText(" 次")));
  if(!data.items.length){panel.append(el("div","note",uiText("暂无历史运行")));return;}
  const list=el("ul");
- for(const r of data.items){
+ const appendRows=rows=>{for(const r of rows){
   const counts=r.counts||{}, li=el("li");
-  li.append(el("div",null,(r.revision_name||uiText("(未命名)"))+" · "+r.mode+" · "+r.status+" · $"+r.cost+uiText(" · 请求 ")+r.requests+uiText(" · 核查 ")+(counts.verified||0)+uiText(" / 延期 ")+(counts.deferred||0)+(counts.error?(uiText(" / 失败 ")+(counts.error||0)):"")));
+  li.append(el("div",null,(r.current_questions?uiText("当前研究问题"):uiText("先前研究问题"))+" · "+statusLabel(r.status)));
+  for(const question of r.questions||[])li.append(el("p","note",question));
+  li.append(el("div","note",(r.revision_name||uiText("(未命名)"))+" · $"+r.cost+uiText(" · 核查 ")+(counts.verified||0)+uiText(" / 延期 ")+(counts.deferred||0)+(counts.error?(uiText(" / 失败 ")+(counts.error||0)):"")));
   li.append(el("div","note",r.started+" → "+(r.ended||"—")+" · "+r.id));
-  const view=el("button",null,uiText("查看简报"));view.onclick=handle(()=>showBrief(r.id));li.append(view);
+  const view=el("button",null,uiText("查看简报"));view.disabled=r.status==="running";view.onclick=handle(()=>showBrief(r.id));li.append(view);
   const cont=el("button",null,uiText("按此配置再跑一轮"));
-  cont.onclick=handle(async()=>{const v=await api("/api/runs/"+r.id+"/continue","POST",{});selectRun(v.run_id);await loadRuns();await refresh();await loadHistory();});
+  if(r.revision!==topic.revision_id)cont.title=uiText("将使用当时的研究问题、来源和预算，而不是当前设置。 ");
+  cont.disabled=!r.max_cost;
+  cont.onclick=handle(async()=>{
+   const scope=(r.categories||[]).join(", ")||uiText("全部 arXiv 分类");
+   const cycle=r.cycle_cost?uiText("，周期费用上限 $")+r.cycle_cost:uiText("，未设置周期费用上限");
+   const message=uiText("研究问题：")+(r.questions||[]).join("；")+uiText("。arXiv 来源范围：")+scope+uiText("。每轮模型费用上限 $")+r.max_cost+cycle+uiText("。此设置可能与当前课题不同。");
+   if(!await actionDialog(uiText("按历史配置继续调查？"),message,false,uiText("开始调查")))return;
+   const v=await api("/api/runs/"+r.id+"/continue","POST",{});selectRun(v.run_id);await loadRuns();await refresh();await loadHistory();});
   li.append(cont);
   const del=el("button","danger",uiText("删除本轮记录"));
   del.onclick=handle(async()=>{if(!await actionDialog(uiText("删除本轮记录？"),uiText("删除该运行及其条目、事件、请求？不可撤销。")))return;
@@ -631,13 +853,19 @@ async function loadHistory(){
    await loadRuns();await loadHistory();await loadDeferred();await loadEstimate();});
   li.append(del);
   list.append(li);
- }
+ }};
+ appendRows(data.items);
  panel.append(list);
+ let offset=data.items.length;
+ if(offset<data.total){const more=el("button",null,uiText("加载更多历史调查"));panel.append(more);
+  more.onclick=handle(async()=>{more.disabled=true;try{const next=await api("/api/topics/"+id+"/history?limit=50&offset="+offset);if(topic?.topic_id!==id)return;appendRows(next.items);offset+=next.items.length;more.hidden=offset>=next.total||!next.items.length}finally{more.disabled=false}});
+ }
 }
 async function pollSchedule(){
  try{
-  if(!topic)return;
   const values=await api("/api/topics");
+  if(screenName==="home"||screenName==="collections"){topics=values;drawCards()}
+  if(!topic)return;
   const current=values.find(t=>t.topic_id===topic.topic_id);
   if(current){topic.next_due=current.next_due;
    $("schedule").textContent=scheduleLabel(current);}
@@ -769,9 +997,9 @@ function navigate(view,write=true){
  clearTimeout(meetingTimer);meetingToken++;
  if(write && location.pathname!==pagePath(view))router.push(pagePath(view));
  screenName=view;closeAccountMenu();
- if(view==="settings")renderProfile();
+ if(view==="settings"){renderProfile();loadModelSettings().catch(error=>{$("modelStatus").textContent=error.message})}
  for(const id of ["home","collections","editor","monitor","settings","overview"])$(id).hidden=id!==view;
- $("topicPicker").hidden=view!=="monitor";$("libraryNav").hidden=view!=="collection";
+ $("topicPicker").hidden=view!=="monitor";$("topicContext").hidden=!topic||!["overview","monitor","collection"].includes(view);
  $("openImport").hidden=view!=="collection"||libraryTab!=="notes";
  $("libraryName").textContent=topic?.config.name||uiText("资料库");
  $("editorTitle").textContent=topic?uiText("修改课题配置"):uiText("创建课题");
@@ -779,43 +1007,79 @@ function navigate(view,write=true){
  $("notesSection").hidden=view!=="collection"||libraryTab!=="notes";
  $("qaPanel").hidden=view!=="collection"||libraryTab!=="qa";
  $("meetingsPanel").hidden=view!=="collection"||libraryTab!=="meetings";
- $("meetingsTab").classList.toggle("active",libraryTab==="meetings");
- $("qaTab").classList.toggle("active",libraryTab==="qa");
- $("notesTab").classList.toggle("active",libraryTab==="notes");
- $("papersTab").classList.toggle("active",libraryTab==="papers");
- document.querySelectorAll("aside [data-page]").forEach(b=>b.classList.toggle("active",b.dataset.page===({collection:"collections",editor:"home",overview:"home"}[view]||view)));
+ $("meetingsTab").classList.toggle("active",view==="collection"&&libraryTab==="meetings");
+ $("qaTab").classList.toggle("active",view==="collection"&&libraryTab==="qa");
+ $("notesTab").classList.toggle("active",view==="collection"&&libraryTab==="notes");
+ $("papersTab").classList.toggle("active",view==="collection"&&libraryTab==="papers");
+ document.querySelectorAll(".global-nav [data-page]").forEach(b=>b.classList.toggle("active",b.dataset.page===({collection:"collections",editor:"home",overview:"home"}[view]||view)));
  $("crumb").textContent=uiText("工作台　/　")+screens[view];
+ $("topicMode").textContent=topic?(topic.config.mode==="focused"?uiText("目标明确型"):uiText("方向探索型")):"";
+ for(const [id,active] of [["overviewTab",view==="overview"],["monitorTab",view==="monitor"]])$(id).classList.toggle("active",active);
+ if(view==="home")drawHome();
  window.scrollTo(0,0);
 }
+function drawHome(){
+ const root=$("homeLead");root.replaceChildren();
+ $("topicCount").textContent=String(topics.length);
+ root.hidden=topics.length>0;
+ if(!topics.length)root.append(el("p",null,uiText("从一个研究问题开始，创建课题后可以探索论文或开启持续追踪。")));
+}
+$("overviewTab").onclick=handle(()=>openTopic(topic.topic_id,"overview"));
+$("monitorTab").onclick=handle(()=>openTopic(topic.topic_id,"monitor"));
+$("editTopic").onclick=handle(()=>openTopic(topic.topic_id,"editor"));
 async function showOverview(){
- const current=topic, c=current.config, root=$("overview");
- const header=el("header"), edit=el("button",null,uiText("修改配置"));
- edit.onclick=handle(()=>openTopic(current.topic_id,"editor"));
- header.append(el("h1",null,c.name),edit);
- root.replaceChildren(header,el("p",null,c.intent));
- if(c.background)root.append(el("h2",null,uiText("研究背景")),el("p",null,c.background));
- const questions=el("ul");
- for(const q of c.questions)questions.append(el("li",null,q.text));
- root.append(el("h2",null,uiText("研究问题")),questions);
- const settings=el("details");settings.append(el("summary",null,uiText("研究设置")));
- for(const [key,value] of [[uiText("分类范围"),c.categories.join(uiText("、"))||uiText("全部")],[uiText("种子版本"),c.seeds.join(uiText("、"))||uiText("无")],[uiText("回看天数"),c.lookback_days],[uiText("每轮预算"),"$"+c.max_cost]])
-  settings.append(el("p",null,key+" · "+value));
- root.append(settings, el("h2",null,uiText("监测进展")),el("p",null,scheduleLabel(current)));
- const monitor=el("button",null,uiText("查看运行"));monitor.onclick=handle(()=>openTopic(current.topic_id,"monitor"));root.append(monitor);
- const path=selected();
- const [runs,papers,docs]=await Promise.all([api(path+"/runs"),api(path+"/library?limit=1&include_excluded=true"),api(path+"/documents")]);
+ const current=topic, c=current.config, root=$("overview"), path=selected();
+ const lead=el("div","overview-lead");
+ lead.append(el("small","kicker",uiText("研究意图")),el("p",null,c.intent));
+ const layout=el("div","overview-grid"), findings=el("div"), side=el("div","research-margin");
+ layout.append(findings,side);root.replaceChildren(lead,layout);
+ findings.append(el("h2",null,uiText("优先阅读")),el("p","note",uiText("正在载入研究结果…")));
+ side.append(el("h2",null,uiText("研究问题")));
+ for(const q of c.questions||[]){const row=el("div","rq-line");row.append(el("small",null,q.rq_id),el("p",null,q.text));side.append(row)}
+ const [papers,review,history]=await Promise.all([api(path+"/library?decision=include&sort=priority&limit=3"),api(path+"/library?decision=review&limit=3"),api(path+"/history?limit=1")]);
  if(topic!==current||screenName!=="overview")return;
- if(runs.length)root.append(el("p",null,uiText("最近一轮 · ")+statusLabel(runs[0].status)+" · "+new Date(runs[0].ended||runs[0].started).toLocaleString(document.documentElement.lang)));
- root.append(el("h2",null,uiText("课题资料库")));
- for(const [tab,label] of [["papers",uiText("论文（")+papers.total+uiText("）")],["notes",uiText("资料（")+docs.length+uiText("）")],["qa",uiText("课题问答")],["meetings",uiText("组会简报")]]){
-  const link=el("a","overview-tab",label);link.href="/topics/"+current.topic_id+"/library/"+tab;root.append(link);
+ findings.replaceChildren(el("h2",null,uiText("优先阅读")));
+ for(const item of papers.items){
+  const paper=item.paper, row=el("article","finding"), link=el("a","finding-title",paper.title||paper.version);
+  link.href="/topics/"+current.topic_id+"/library/papers?paper="+encodeURIComponent(paper.version);
+  const reason=(item.relevance||[]).find(match=>match.verdict==="supported"&&match.reason)?.reason;
+  row.append(el("small","kicker",paper.version),link);if(reason)row.append(el("p",null,reason));findings.append(row);
  }
- root.append(el("h2",null,uiText("最近研究简报")));
- const latest=runs.find(r=>["completed","partial"].includes(r.status));
- if(!latest){root.append(el("p","note",uiText("尚未生成研究简报")));return}
- const brief=await fetchText("/api/runs/"+latest.id+"/brief");
- if(topic!==current||screenName!=="overview")return;
- const report=el("div");root.append(report);renderBrief(brief,report);
+ const group=(history.question_groups||[]).find(g=>g.current&&g.latest_run);
+ if(!papers.items.length)findings.append(el("p","empty",group?uiText("目前没有推荐论文，可以在论文库查看待复核条目。"):uiText("当前研究问题完成首次调查后，这里会显示推荐论文和阅读理由。")));
+ const library=el("a",null,uiText("查看全部论文")+" ↗");library.href="/topics/"+current.topic_id+"/library/papers";findings.append(library);
+ if(review.total){
+  const pending=el("section","brief-slip");pending.append(el("h3",null,uiText("需要你的判断")));
+  pending.append(el("p","note",uiText("以下论文的证据尚不足以形成明确建议。")));
+  for(const item of review.items){
+   const link=el("a","finding-title",item.paper.title||item.paper.version);
+   link.href="/topics/"+current.topic_id+"/library/papers?paper="+encodeURIComponent(item.paper.version);
+   const row=el("div","finding"), reason=(item.unresolved_gaps||[])[0]||(item.relevance||[]).find(match=>match.reason)?.reason;
+   row.append(link);if(reason)row.append(el("p",null,reason));pending.append(row);
+  }
+  findings.append(pending);
+ }
+ const brief=el("div","latest-investigation");brief.append(el("small","kicker",uiText("最近一次调查")));
+ const latest=group?{id:group.latest_run,status:group.latest_status,ended:group.latest_time}:null;
+ if(latest){
+  brief.append(el("h2",null,statusLabel(latest.status)),el("p","note",latest.ended?new Date(latest.ended).toLocaleString(document.documentElement.lang):uiText("调查正在进行")));
+  const button=el("button","primary",latest.status==="running"?uiText("查看调查进展"):uiText("阅读本次简报"));button.onclick=handle(async()=>{await openTopic(current.topic_id,"monitor");if(latest.status!=="running")await showBrief(latest.id)});brief.append(button);
+ }else{brief.append(el("h2",null,uiText("开始第一次调查")),el("p","note",uiText("调查完成后，这里会显示推荐论文和需要确认的内容。")));const start=el("button","primary",uiText("前往调查"));start.onclick=handle(()=>openTopic(current.topic_id,"monitor"));brief.append(start)}
+ findings.prepend(brief);
+ const earlier=(history.question_groups||[]).filter(g=>!g.current&&g.latest_run);
+ if(earlier.length){
+  const section=el("details","fold earlier-research");section.append(el("summary",null,uiText("先前的研究问题")),el("p","note",uiText("旧结果保留在原调查中，不会自动作为当前问题的依据。")));
+  for(const group of earlier){const row=el("div","finding");for(const question of group.questions)row.append(el("p",null,question));
+   if(group.latest_time)row.append(el("p","note",uiText("最近调查：")+new Date(group.latest_time).toLocaleDateString(document.documentElement.lang)));
+   const open=el("button",null,uiText("查看该问题的最近简报"));open.onclick=handle(async()=>{await openTopic(current.topic_id,"monitor");await showBrief(group.latest_run)});row.append(open);section.append(row)}findings.append(section);
+ }
+ if(c.background){const details=el("details","fold");details.append(el("summary",null,uiText("研究背景")),el("p",null,c.background));side.append(details)}
+ side.append(el("h2",null,uiText("监测安排")),el("p",null,scheduleLabel(current)));
+ if(current.active_run)side.append(el("p","tracking-active",uiText("调查进行中")));
+ side.append(el("p","note",uiText("服务运行时自动调查；服务停止期间不会运行。")));
+ const editSchedule=el("button",null,uiText("调整追踪设置"));editSchedule.onclick=handle(()=>openTopic(current.topic_id,"editor"));side.append(editSchedule);
+ if(c.interval_minutes){const stop=el("button",null,uiText("停止持续监测"));stop.onclick=handle(()=>stopTracking(current));side.append(stop)}
+ const monitor=el("button",null,uiText("查看调查进展"));monitor.onclick=handle(()=>openTopic(current.topic_id,"monitor"));side.append(monitor);
 }
 async function openTopic(id,view,tab="papers",write=true){
  $("topic").value=id;await changeTopic();libraryTab=tab;navigate(view,write);
@@ -848,6 +1112,11 @@ function drawCards(){
   for(const t of topics){
    const card=el("article","card row"),info=el("a"),actions=el("div");
    info.append(el("h3",null,t.config.name),el("small",null,t.config.intent));
+   if(view==="home"){
+    const status=el("p","tracking-status",t.config.interval_minutes?uiText("持续监测已开启"):uiText("持续监测未开启"));
+    if(t.active_run)status.append(document.createTextNode(" · "+uiText("调查进行中")));
+    info.append(status,el("p","note",t.config.interval_minutes?scheduleLabel(t):uiText("不会自动启动调查")));
+   }
    function action(label,fn,cls,parent=actions){
     const button=el("button",cls,label);button.onclick=handle(fn);parent.append(button);
    }
@@ -860,7 +1129,9 @@ function drawCards(){
    card.append(info);
    if(home){
     actions.className="topic-actions";
-    action(uiText("查看运行"),()=>openTopic(t.topic_id,"monitor"),"primary");
+    action(uiText("打开课题"),()=>openTopic(t.topic_id,"overview"),"primary");
+    action(uiText("调查进展"),()=>openTopic(t.topic_id,"monitor"));
+    if(t.config.interval_minutes)action(uiText("停止持续监测"),()=>stopTracking(t));
     card.className="card home-topic";
     const more=el("details","topic-more"),toggle=el("summary",null,"⋯"),menu=el("div","topic-menu");
     toggle.setAttribute("aria-label",uiText("更多操作"));toggle.title=uiText("更多操作");
@@ -884,8 +1155,8 @@ $("newTopic").onclick=handle(()=>openTopic("","editor"));
 $("topic").onchange=handle(()=>openTopic($("topic").value,"monitor"));
 $("papersTab").onclick=handle(async()=>{libraryTab="papers";navigate("collection");await loadLibrary(true)});
 $("notesTab").onclick=handle(async()=>{libraryTab="notes";navigate("collection");await resetNotes()});
-$("qaTab").onclick=handle(async()=>{libraryTab="qa";navigate("collection");await loadQA()});
-$("meetingsTab").onclick=handle(async()=>{libraryTab="meetings";navigate("collection");await loadMeetings()});
+$("qaTab").onclick=handle(async()=>{document.querySelector(".nav-more").open=false;libraryTab="qa";navigate("collection");await loadQA()});
+$("meetingsTab").onclick=handle(async()=>{document.querySelector(".nav-more").open=false;libraryTab="meetings";navigate("collection");await loadMeetings()});
 
 let meetingTimer,meetingToken=0;
 function meetingCard(issue){
@@ -951,15 +1222,35 @@ $("meetingForm").onsubmit=async event=>{
 
 const pendingQA=new Set();
 let qaLoad=0;
+async function askAboutPaper(paper){
+ const id=topic?.topic_id;if(!id)return;
+ await openTopic(id,"collection","qa");
+ if(topic?.topic_id!==id)return;
+ qaScope={version_id:paper.version,title:paper.title||paper.version};
+ $("qaScopeText").textContent=uiText("仅使用这篇论文已核查的片段：")+qaScope.title+" · "+qaScope.version_id;
+ $("qaScope").hidden=false;$("qaQuestion").focus();
+}
+async function askAboutDocument(doc){
+ const id=topic?.topic_id;if(!id)return;
+ await openTopic(id,"collection","qa");
+ if(topic?.topic_id!==id)return;
+ qaScope={document_id:doc.id,title:doc.filename};
+ $("qaScopeText").textContent=uiText("仅使用这份资料已核查的片段：")+qaScope.title;
+ $("qaScope").hidden=false;$("qaQuestion").focus();
+}
+$("qaClearScope").onclick=()=>{qaScope=null;$("qaScope").hidden=true;$("qaQuestion").focus()};
 function renderQA(entry){
  const card=el("article","card"),answer=entry.answer;
  card.append(el("h3",null,entry.question));
+ if(entry.version_id)card.append(el("p","note",uiText("提问范围：")+entry.version_id));
+ if(entry.document_id)card.append(el("p","note",uiText("提问范围：资料 ")+(entry.document_title||entry.document_id)));
+ if(entry.prior_settings)card.append(el("p","note",uiText("此回答生成于之前的课题设置；研究问题相同。")));
  if(!answer){
   const states={running:uiText("正在作答"),error:uiText("作答失败"),cancelled:uiText("已取消"),interrupted:uiText("运行中断")};
   card.append(el("p",null,entry.error||states[entry.status]||entry.status));
   return card;
  }
- card.append(el("strong",null,{answered:uiText("有证据支持"),conflict:uiText("来源结论有分歧"),insufficient:uiText("证据不足")}[answer.status]));
+ card.append(el("strong",null,{answered:uiText("模型认为引文支持"),conflict:uiText("来源可能存在分歧"),insufficient:uiText("证据不足")}[answer.status]));
  for(const point of answer.points){
   card.append(el("p",null,point.text));
   for(const source of point.citations){
@@ -968,10 +1259,11 @@ function renderQA(entry){
    const link=el("a",null,uiText("打开论文原文"));
    link.href=source.source_url;link.target="_blank";link.rel="noopener noreferrer";
    const inspect=el("button",null,source.title+" · "+page);inspect.onclick=()=>evidencePanel.show(inspect.textContent,source.quote,source.source_url);card.append(inspect);
+   if(source.analyzed_at)card.append(el("small","note",uiText("资料核查时间：")+source.analyzed_at));
   }
  }
  if(answer.gap)card.append(el("p",null,answer.gap));
- card.append(el("small",null,uiText("模型请求 ")+entry.requests+uiText(" 次 · 估算费用 $")+entry.cost));
+ const cost=el("details","fold");cost.append(el("summary",null,uiText("费用明细")),el("small",null,uiText("模型请求 ")+entry.requests+uiText(" 次 · 费用 $")+entry.cost));card.append(cost);
  return card;
 }
 async function loadQA(){
@@ -987,9 +1279,9 @@ $("qaForm").onsubmit=async event=>{
  event.preventDefault();
  const id=topic?.topic_id,question=$("qaQuestion").value.trim();
  if(!id||!question||pendingQA.has(id))return;
- pendingQA.add(id);$("qaSubmit").disabled=true;$("qaStatus").textContent=uiText("正在检索论文并核对引用…");
+ pendingQA.add(id);$("qaSubmit").disabled=true;$("qaStatus").textContent=uiText("正在查找已核查片段并核对回答…");
  try{
-  await api("/api/topics/"+id+"/qa","POST",{question,budget:$("qaBudget").value});
+  await api("/api/topics/"+id+"/qa","POST",{question,budget:$("qaBudget").value,...(qaScope?.version_id?{version_id:qaScope.version_id}:qaScope?.document_id?{document_id:qaScope.document_id}:{})});
   if(topic?.topic_id===id){$("qaQuestion").value="";$("qaStatus").textContent=uiText("问答已保存。")}
  }catch(error){if(topic?.topic_id===id)$("qaStatus").textContent=error.message}
  finally{
@@ -1002,7 +1294,11 @@ $("qaForm").onsubmit=async event=>{
 };
 function reviewAndStart(data){
  const root=$("reviewItems");root.replaceChildren(el("p",null,data.name));
- for(const q of data.questions)root.append(el("p",null,q.rq_id+" · "+q.text));
+ for(const warning of intentWarnings(data))root.append(el("p","v-warn",warning));
+ for(const q of data.questions){const section=el("section","review-question");section.append(el("h3",null,q.text),el("p",null,uiText("相关性依据：")+q.relevance_criteria),el("p",null,uiText("决定性条件：")+((q.requirements||[]).join(uiText("；"))||uiText("无"))),el("p",null,uiText("阅读优先项：")+((q.priority||[]).join(uiText("；"))||uiText("无"))));root.append(section)}
+ for(const scope of data.scope_contracts||[])root.append(el("p","note",scope.rq_id+uiText(" · 中心概念 · ")+scope.central_concept+uiText(" · 排除家族 · ")+((scope.excluded_families||[]).join(uiText("、"))||uiText("无"))));
+ const queries=(data.queries||[]).map(q=>(Array.isArray(q)?[q]:q.term_groups||[]).map(g=>"("+g.join(" OR ")+")").join(" AND "));
+ root.append(el("p",null,uiText("检索词：")+(queries.join(uiText("；"))||uiText("无"))));
  const prompts=data.pending_confirmations||[], controls=[];
  for(const question of prompts){
   const field=el("fieldset"),answer=el("input"),choices=[];
@@ -1033,6 +1329,18 @@ function reviewAndStart(data){
  };
 }
 let profile;
+async function loadModelSettings(){
+ const data=await api("/api/model-settings");
+ $("modelUrl").value=data.url||"";$("modelName").value=data.name||"";$("modelKey").value="";
+ $("modelInputRate").value=data.input_rate??"";$("modelOutputRate").value=data.output_rate??"";
+ $("modelStatus").textContent=data.source==="environment"?uiText("当前使用环境变量；首次在此保存时请输入密钥。"):data.configured?uiText("已保存；连接尚未测试。"):uiText("尚未配置模型。");
+}
+$("modelForm").onsubmit=async e=>{
+ e.preventDefault();const button=e.submitter;button.disabled=true;
+ try{await api("/api/model-settings","PUT",{url:$("modelUrl").value,name:$("modelName").value,api_key:$("modelKey").value,input_rate:$("modelInputRate").value,output_rate:$("modelOutputRate").value});$("modelKey").value="";$("modelStatus").textContent=uiText("已保存；连接尚未测试。")}
+ catch(error){$("modelStatus").textContent=error.message}finally{button.disabled=false}
+};
+$("clearModel").onclick=handle(async()=>{await api("/api/model-settings","DELETE",{});await loadModelSettings();$("modelStatus").textContent=uiText("工作区配置已清除；若有环境配置将继续使用。")});
 function renderProfile(){
  const name=profile.nickname||profile.email;
  $("displayName").textContent=name;$("accountMenuButton").title=name;
@@ -1110,7 +1418,8 @@ async function bootstrap(){
    const next=new URLSearchParams(location.search).get("next");
    await router.replace(next&&/^\/(settings|home|monitor|library|topics\/[a-z0-9/-]+)$/.test(next)?next:"/home");
   }
-  profile=await api("/api/account/profile");renderProfile();await loadTopics();await restorePage();return;
+  $("accountSettings").hidden=!!status.local_mode;$("logout").hidden=!!status.local_mode;
+  profile=status.local_mode?{email:uiText("本地工作区"),nickname:"",affiliation:"",interests:""}:await api("/api/account/profile");renderProfile();await loadTopics();await restorePage();return;
  }
  if(!authPath)await router.replace("/login"+(location.pathname==="/"?"":"?next="+encodeURIComponent(location.pathname)));
  accountMode(location.pathname==="/register",false);

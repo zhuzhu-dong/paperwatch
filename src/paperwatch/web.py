@@ -1,6 +1,8 @@
 import asyncio
 import json
 import os
+import sys
+import threading
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -22,11 +24,19 @@ from .application import Application, Busy, brief
 from .application import estimate as queue_estimate
 from .domain import Schema, Short, Text, Topic, TopicDraft, Version
 from .storage import Store, current_questions, dump, new_id, paper_key, question_key
-from .tools import Malformed, ToolError
+from .tools import Malformed, Model, ToolError
 
 
 class LanguageSetting(Schema):
     language: Literal["en", "zh-CN"]
+
+
+class ModelSettings(Schema):
+    url: str = Field(min_length=1, max_length=2048)
+    name: str = Field(min_length=1, max_length=200)
+    api_key: str = Field(default="", max_length=2000)
+    input_rate: Decimal = Field(strict=False, ge=0, allow_inf_nan=False)
+    output_rate: Decimal = Field(strict=False, ge=0, allow_inf_nan=False)
 
 
 class Trigger(Schema):
@@ -38,8 +48,13 @@ class Revision(Schema):
     patch: Topic
 
 
+class TrackingStop(Schema):
+    expected_revision: Short
+
+
 class Retry(Schema):
     version_id: Version
+    expected_revision: Short | None = None
 
 
 class Draft(Schema):
@@ -138,7 +153,21 @@ def due_topics(store, now):
     return due
 
 
+def start_scheduled(service, topic_id, revision, interval, now):
+    """Keep a due schedule pending if a run cannot be started."""
+    try:
+        current_revision, current_topic = service.store.topic(topic_id)
+        if current_revision != revision or current_topic.interval_minutes != interval:
+            return False
+        service.start(topic_id, "live", revision=revision)
+    except (Busy, ToolError, KeyError):
+        return False
+    service.store.advance_schedule(topic_id, revision, interval, now)
+    return True
+
+
 def create_app(path=None, *, require_login=True):
+    tracking_lock = threading.Lock()
     @asynccontextmanager
     async def lifespan(app):
         store = Store(path or os.getenv("PAPERWATCH_DB", "data/paperwatch.sqlite3"))
@@ -154,11 +183,8 @@ def create_app(path=None, *, require_login=True):
                 for topic_id, revision, interval in due_topics(store, now):
                     if store.rows("SELECT 1 FROM runs WHERE status='running'"):
                         break
-                    store.advance_schedule(topic_id, revision, interval, now)
-                    try:
-                        app.state.service.start(topic_id, "live")
-                    except (Busy, ToolError):
-                        continue
+                    with tracking_lock:
+                        start_scheduled(app.state.service, topic_id, revision, interval, now)
                 await asyncio.sleep(5)
 
         scheduler = asyncio.create_task(schedule())
@@ -227,7 +253,8 @@ def create_app(path=None, *, require_login=True):
             raise HTTPException(404, tr("运行不存在"))
         return runs[0]
 
-    ui = files("paperwatch_frontend")
+    ui = (files("paperwatch").joinpath("_frontend") if getattr(sys, "frozen", False)
+          else files("paperwatch_frontend"))
 
     @app.get("/assets/{asset}", include_in_schema=False)
     def frontend_asset(asset: Literal["app.js", "style.css"]):
@@ -254,7 +281,34 @@ def create_app(path=None, *, require_login=True):
     @app.get("/api/account/status")
     def account_status(request: Request):
         return {"registered": bool(store().rows("SELECT 1 FROM workspace_owner")),
-                "authenticated": not require_login or account.signed_in(store(), request.cookies.get("pw_session"))}
+                "authenticated": not require_login or account.signed_in(store(), request.cookies.get("pw_session")),
+                "local_mode": not require_login}
+
+    @app.get("/api/model-settings")
+    def get_model_settings():
+        rows = store().rows("SELECT url,name,input_rate,output_rate FROM model_settings WHERE id=1")
+        if rows:
+            return {**dict(rows[0]), "configured": True, "source": "workspace"}
+        try:
+            model = Model.from_env()
+        except ToolError:
+            return {"configured": False, "source": None}
+        return {"configured": True, "source": "environment", "url": model.url, "name": model.name,
+                "input_rate": str(model.input_rate), "output_rate": str(model.output_rate)}
+
+    @app.put("/api/model-settings")
+    def save_model_settings(data: ModelSettings):
+        rows = store().rows("SELECT api_key FROM model_settings WHERE id=1")
+        key = data.api_key.strip() or (rows[0]["api_key"] if rows else "")
+        model = Model.from_values(data.url.strip(), data.name.strip(), key, data.input_rate, data.output_rate)
+        store().execute("INSERT OR REPLACE INTO model_settings VALUES (1,?,?,?,?,?)",
+                        (model.url, model.name, model.key, str(model.input_rate), str(model.output_rate)))
+        return {"configured": True, "source": "workspace"}
+
+    @app.delete("/api/model-settings")
+    def clear_model_settings():
+        store().execute("DELETE FROM model_settings WHERE id=1")
+        return {"ok": True}
 
     @app.put("/api/account/language")
     def update_language(request: Request, data: LanguageSetting):
@@ -307,10 +361,28 @@ def create_app(path=None, *, require_login=True):
             revision, topic = get_topic(row["topic"])
             schedule = store().rows("SELECT next_due FROM schedule WHERE topic=?",
                                     (row["topic"],))
+            active = store().rows("SELECT id,mode,started FROM runs WHERE topic=? AND status='running' "
+                                  "AND mode IN ('live','fixture','retry') ORDER BY rowid DESC LIMIT 1", (row["topic"],))
             result.append({"topic_id": row["topic"], "revision_id": revision,
                            "config": topic.model_dump(mode="json"),
+                           "active_run": dict(active[0]) if active else None,
                            "next_due": schedule[0]["next_due"] if topic.interval_minutes and schedule else None})
         return result
+
+    @app.post("/api/topics/{topic_id}/tracking/stop")
+    def stop_tracking(topic_id: str, input: TrackingStop):
+        with tracking_lock:
+            revision, topic = get_topic(topic_id)
+            if revision != input.expected_revision:
+                raise HTTPException(409, tr("配置已变更，请刷新后重试"))
+            if topic.interval_minutes is None:
+                return {"revision_id": revision}
+            try:
+                saved = store().save_topic(topic.model_copy(update={"interval_minutes": None}), topic_id, revision)
+            except ValueError:
+                raise HTTPException(409, tr("配置已变更，请刷新后重试")) from None
+            store().execute("DELETE FROM schedule WHERE topic=?", (topic_id,))
+            return saved
 
     @app.post("/api/topics/draft")
     async def draft(input: Draft):
@@ -339,8 +411,28 @@ def create_app(path=None, *, require_login=True):
         except ValueError:
             raise HTTPException(409, tr("配置已变更，请刷新后重试")) from None
         if previous.questions != input.patch.questions:
-            saved = {**saved, "warning": tr("研究问题已变更，旧结论将不再计入文献库与历史比较；如需保留请勿修改 RQ。")}
+            saved = {**saved, "warning": tr("研究问题已变更。旧结果仍可从研究概览和历史调查中查看，但不会自动用于新问题的文献库或比较。")}
         warnings = contract.soft_conflicts(input.patch)
+        if previous.intent != input.patch.intent and previous.questions == input.patch.questions:
+            warnings.append({"code": "intent_changed_questions_unchanged",
+                             "message": tr("研究意图已修改，但研究问题和筛选依据未变，请确认它们仍然适用。")})
+        previous_questions = {q.rq_id: q for q in previous.questions}
+        previous_scopes = {scope.rq_id: scope for scope in previous.scope_contracts}
+        new_scopes = {scope.rq_id: scope for scope in input.patch.scope_contracts}
+        for question in input.patch.questions:
+            old = previous_questions.get(question.rq_id)
+            if old and old.text != question.text and (old.relevance_criteria == question.relevance_criteria
+                                                        or old.requirements == question.requirements):
+                warnings.append({"code": "question_changed_criteria_retained", "rq_id": question.rq_id,
+                                 "message": tr("研究问题已修改，但相关性依据或决定性条件沿用了旧设置，请逐项检查。")})
+            if (old and old.text != question.text and question.rq_id in new_scopes
+                    and new_scopes[question.rq_id] == previous_scopes.get(question.rq_id)):
+                warnings.append({"code": "question_changed_scope_retained", "rq_id": question.rq_id,
+                                 "message": tr("研究问题已修改，但研究范围约束未变，请检查中心概念和排除范围。")})
+        if ((previous.intent != input.patch.intent or previous.questions != input.patch.questions)
+                and previous.queries == input.patch.queries):
+            warnings.append({"code": "questions_changed_queries_unchanged",
+                             "message": tr("研究方向或问题已修改，但检索词未变，请确认仍能找到目标论文。")})
         if contract.scope_key(previous) != contract.scope_key(input.patch):
             warnings = [{"code": "scope_changed",
                          "message": tr("证据契约已变更：新运行使用新 scope，旧结论保留供审计。")}] + warnings
@@ -357,9 +449,15 @@ def create_app(path=None, *, require_login=True):
 
     @app.post("/api/topics/{topic_id}/retry", status_code=202)
     async def retry(topic_id: str, input: Retry):
-        get_topic(topic_id)
+        revision, topic = get_topic(topic_id)
+        if input.expected_revision is not None and input.expected_revision != revision:
+            raise HTTPException(409, tr("配置已变更，请刷新后重试"))
         known = store().rows("SELECT 1 FROM items i JOIN runs r ON r.id=i.run "
                              "WHERE r.topic=? AND i.version=?", (topic_id, input.version_id))
+        if not known:
+            known = store().rows("SELECT 1 FROM backlog WHERE topic=? AND question_key=? AND version=? "
+                                 "AND state IN ('new','queued','aged')",
+                                 (topic_id, question_key(current_questions(topic)), input.version_id))
         if not known:
             raise HTTPException(404, tr("该课题下没有这篇论文的运行记录"))
         return {"run_id": service().start(topic_id, "retry", input.version_id)}
@@ -435,12 +533,36 @@ def create_app(path=None, *, require_login=True):
 
     @app.get("/api/topics/{topic_id}/history")
     def history(topic_id: str, limit: int = 50, offset: int = 0):
-        get_topic(topic_id)
+        _, current = get_topic(topic_id)
         limit = max(1, min(limit, 200))
         offset = max(offset, 0)
         rows = store().rows("SELECT id,revision,mode,status,started,ended FROM runs "
                             "WHERE topic=? AND mode NOT IN ('document_analysis','topic_qa') ORDER BY rowid DESC", (topic_id,))
         configs = {}
+        groups = {}
+        for row in rows:
+            revision = row["revision"]
+            if revision not in configs:
+                stored = store().rows("SELECT config FROM revisions WHERE id=?", (revision,))
+                try:
+                    config = Topic.model_validate_json(stored[0]["config"]) if stored else None
+                except ValueError:
+                    config = None
+                configs[revision] = config
+            config = configs[revision]
+            if config is None:
+                continue
+            key = question_key(current_questions(config))
+            if key not in groups:
+                groups[key] = {"questions": [q.text for q in config.questions],
+                               "current": key == question_key(current_questions(current)),
+                               "latest_run": None, "count": 0}
+            group = groups[key]
+            group["count"] += 1
+            if group["latest_run"] is None and row["status"] != "running":
+                group["latest_run"] = row["id"]
+                group["latest_status"] = row["status"]
+                group["latest_time"] = row["ended"] or row["started"]
         items = []
         for row in rows[offset:offset + limit]:
             requests = store().rows("SELECT cost FROM requests WHERE run=?", (row["id"],))
@@ -449,16 +571,20 @@ def create_app(path=None, *, require_login=True):
                 "SELECT status,COUNT(*) AS count FROM items WHERE run=? GROUP BY status",
                 (row["id"],))}
             revision = row["revision"]
-            if revision not in configs:
-                config = store().rows("SELECT config FROM revisions WHERE id=?", (revision,))
-                configs[revision] = (json.loads(config[0]["config"]).get("name")
-                                     if config else None)
+            config = configs.get(revision)
             items.append({"id": row["id"], "revision": revision,
-                          "revision_name": configs[revision], "mode": row["mode"],
+                          "revision_name": config.name if config else None,
+                          "questions": [q.text for q in config.questions] if config else [],
+                          "max_cost": str(config.max_cost) if config else None,
+                          "cycle_cost": str(config.cycle_cost) if config and config.cycle_cost is not None else None,
+                          "categories": config.categories if config else [],
+                          "current_questions": (question_key(current_questions(config)) ==
+                                                question_key(current_questions(current))) if config else False,
+                          "mode": row["mode"],
                           "status": row["status"], "started": row["started"],
                           "ended": row["ended"], "requests": len(requests),
                           "cost": str(cost), "counts": counts})
-        return {"items": items, "total": len(rows)}
+        return {"items": items, "total": len(rows), "question_groups": list(groups.values())}
 
     @app.post("/api/runs/{run_id}/continue", status_code=202)
     async def continue_run(run_id: str):
@@ -490,6 +616,14 @@ def create_app(path=None, *, require_login=True):
         row.pop("snapshot")
         row["counts"] = store().rows("SELECT status,COUNT(*) AS count FROM items "
                                     "WHERE run=? GROUP BY status", (run_id,))
+        row["unfinished"] = []
+        for item in store().rows("SELECT version,status,result FROM items WHERE run=? "
+                                 "AND status IN ('error','deferred') ORDER BY rowid LIMIT 100",
+                                 (run_id,)):
+            result = json.loads(item["result"] or "{}")
+            row["unfinished"].append({"version": item["version"], "status": item["status"],
+                                      "title": (result.get("paper") or {}).get("title"),
+                                      "reason": result.get("reason")})
         requests = store().rows("SELECT cost,status FROM requests WHERE run=?", (run_id,))
         row["cost"] = str(sum((Decimal(r["cost"]) for r in requests), Decimal(0)))
         row["requests"] = len(requests)
@@ -531,6 +665,40 @@ def create_app(path=None, *, require_login=True):
         if get_run(run_id)["status"] == "running":
             raise HTTPException(409, tr("简报在运行结束后可用"))
         return brief(store(), run_id)
+
+    @app.get("/api/runs/{run_id}/reading")
+    def run_reading(run_id: str):
+        run = get_run(run_id)
+        if run["status"] == "running":
+            raise HTTPException(409, tr("简报在运行结束后可用"))
+        rows = store().results(run_id)
+        findings = [row["result"] for row in rows if row["status"] == "verified"
+                    and row["result"].get("origin") != "seed"]
+        relevant = [item for item in findings if item.get("decision") in {"include", "review"}]
+        decisions = {}
+        for review in store().rows("SELECT version,action FROM reviews WHERE topic=? ORDER BY rowid",
+                                   (run["topic"],)):
+            if review["action"] in {"exclude", "restore"}:
+                decisions[paper_key(review["version"])] = review["action"]
+        relevant = [{**item, "currently_excluded": decisions.get(paper_key(item.get("paper", {}).get("version", ""))) == "exclude"}
+                    for item in relevant]
+        relevant.sort(key=lambda item: (item.get("decision") != "include",
+                                        item.get("priority") != "high"))
+        revisions = store().rows("SELECT config FROM revisions WHERE id=?", (run["revision"],))
+        config = json.loads(revisions[0]["config"]) if revisions else {}
+        coverage = []
+        for event in store().rows("SELECT data FROM events WHERE run=? AND stage='discovery' ORDER BY id",
+                                  (run_id,)):
+            entry = json.loads(event["data"])
+            coverage.append({key: entry.get(key) for key in ("origin", "query", "coverage", "start", "end", "reason")}
+                            | {"candidates": len(entry.get("versions") or [])})
+        return {"status": run["status"], "revision_id": run["revision"],
+                "questions": config.get("questions", []),
+                "items": relevant, "coverage": coverage,
+                "history": json.loads(run["snapshot"] or "[]"),
+                "counts": {"verified": len(findings),
+                           "unrecommended": sum(item.get("decision") == "skip" for item in findings),
+                           "unfinished": sum(row["status"] != "verified" for row in rows)}}
 
     @app.get("/api/runs/{run_id}/matrix")
     def matrix_view(run_id: str):
@@ -620,10 +788,13 @@ def create_app(path=None, *, require_login=True):
         reviews = store().rows("SELECT version,action,data FROM reviews WHERE topic=? ORDER BY rowid",
                                (topic_id,))
         latest_review = {}
+        latest_note = {}
         blocking = {}
         for review in reviews:
-            if review["action"] in {"exclude", "restore", "confirm", "note"}:
+            if review["action"] in {"exclude", "restore", "confirm"}:
                 latest_review[paper_key(review["version"])] = review
+            if review["action"] == "note":
+                latest_note[paper_key(review["version"])] = review
             if review["action"] in {"exclude", "restore"}:
                 blocking[paper_key(review["version"])] = review["action"]
         snapshots = {}
@@ -650,11 +821,14 @@ def create_app(path=None, *, require_login=True):
             if row["meta_key"] is None and result.get("questions") != questions:
                 continue
             version = row["version"]
+            if version_id and version != version_id:
+                continue
             identity = paper_key(version)
             if identity in seen:
                 continue
             seen.add(identity)
             review = latest_review.get(paper_key(version))
+            note = latest_note.get(paper_key(version))
             excluded = blocking.get(paper_key(version)) == "exclude"
             if excluded and not include_excluded:
                 continue
@@ -682,9 +856,10 @@ def create_app(path=None, *, require_login=True):
             for suggestion in comparisons.get("suggestions", []):
                 referenced.update(suggestion.get("claim_ids", []))
             data.append({**result, "run_id": row["run"],
+                         "excluded": excluded,
                          "review_status": review["action"] if review else None,
-                         "review_note": (json.loads(review["data"]).get("note")
-                                         if review else None),
+                         "review_note": (json.loads(note["data"]).get("note")
+                                         if note else None),
                          "history": {fact_id: baseline[fact_id] for fact_id in referenced
                                      if fact_id in baseline}})
         if version_id:
@@ -725,9 +900,14 @@ def create_app(path=None, *, require_login=True):
     def deferred(topic_id: str):
         _, topic = get_topic(topic_id)
         questions = current_questions(topic)
+        survey = question_key(questions)
+        queued = store().rows("SELECT version,paper_key,state,reason,data FROM backlog "
+                              "WHERE topic=? AND question_key=? ORDER BY first_seen,version",
+                              (topic_id, survey))
+        states = {row["paper_key"]: row["state"] for row in queued}
         rows = store().rows("""
-            SELECT version,result,run,meta_key FROM (
-                SELECT i.version,i.status,i.result,i.run,m.question_key AS meta_key,
+            SELECT version,result,run,meta_key,item_seq FROM (
+                SELECT i.version,i.status,i.result,i.run,i.rowid AS item_seq,m.question_key AS meta_key,
                 ROW_NUMBER() OVER (PARTITION BY i.version ORDER BY i.rowid DESC) AS seq
                 FROM items i JOIN runs r ON r.id=i.run
                 LEFT JOIN item_meta m ON m.run=i.run AND m.version=i.version
@@ -736,13 +916,33 @@ def create_app(path=None, *, require_login=True):
             ) WHERE seq=1 AND status='deferred' ORDER BY version
         """, (topic_id, question_key(questions)))
         items = []
+        for row in queued:
+            if row["state"] not in {"new", "queued", "active", "aged"}:
+                continue
+            data = json.loads(row["data"] or "{}")
+            items.append({"version": row["version"], "title": (data.get("paper") or {}).get("title", ""),
+                          "reason": row["reason"] or "", "state": row["state"]})
         for row in rows:
             result = json.loads(row["result"])
             if row["meta_key"] is None and result.get("questions") != questions:
                 continue
             paper = result.get("paper", {})
+            if paper_key(row["version"]) in states:
+                continue
+            # Legacy deferred items may predate the backlog table. A later
+            # successful manual retry resolves the same version and survey.
+            later = store().rows("SELECT i.result,m.question_key AS meta_key FROM items i "
+                                 "JOIN runs r ON r.id=i.run LEFT JOIN item_meta m "
+                                 "ON m.run=i.run AND m.version=i.version "
+                                 "WHERE r.topic=? AND r.mode='retry' AND i.version=? "
+                                 "AND i.status='verified' AND i.rowid>?",
+                                 (topic_id, row["version"], row["item_seq"]))
+            if any(entry["meta_key"] == survey or (entry["meta_key"] is None and
+                   json.loads(entry["result"]).get("questions") == questions) for entry in later):
+                continue
             items.append({"version": row["version"], "title": paper.get("title", ""),
-                          "reason": result.get("reason", ""), "run_id": row["run"]})
+                          "reason": result.get("reason", ""), "run_id": row["run"],
+                          "state": "queued"})
         return {"items": items, "total": len(items)}
 
     @app.get("/api/topics/{topic_id}/estimate")
@@ -756,16 +956,7 @@ def create_app(path=None, *, require_login=True):
             costs.append(sum((Decimal(r["cost"]) for r in requests), Decimal(0)))
         average = sum(costs, Decimal(0)) / len(costs) if costs else None
         questions = current_questions(topic)
-        deferred_rows = store().rows("""
-            SELECT result FROM (
-                SELECT i.result,i.status,ROW_NUMBER() OVER
-                (PARTITION BY i.version ORDER BY i.rowid DESC) AS seq
-                FROM items i JOIN runs r ON r.id=i.run
-                WHERE r.topic=? AND r.mode='live'
-            ) WHERE seq=1 AND status='deferred'
-        """, (topic_id,))
-        deferred_count = sum(1 for row in deferred_rows
-                             if json.loads(row["result"]).get("questions") == questions)
+        deferred_count = deferred(topic_id)["total"]
         survey = question_key(current_questions(topic))
         return {"cap": str(topic.max_cost),
                 "last_run_cost": str(costs[0]) if costs else None,
@@ -824,4 +1015,4 @@ def create_app(path=None, *, require_login=True):
 
 def main():
     load_dotenv()
-    uvicorn.run(create_app(), host="127.0.0.1", port=8000, workers=1)
+    uvicorn.run(create_app(require_login=False), host="127.0.0.1", port=8000, workers=1)

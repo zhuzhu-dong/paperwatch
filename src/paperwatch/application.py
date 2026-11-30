@@ -34,7 +34,7 @@ class Application:
         else:
             topic = self.store.revision(topic_id, revision)
         warnings = contract.soft_conflicts(topic)
-        active = self.store.rows("SELECT id,topic,mode FROM runs WHERE status='running'")
+        active = self.store.rows("SELECT id,topic,mode,revision FROM runs WHERE status='running'")
         if active:
             if active[0]["mode"] == "topic_qa":
                 raise Busy(tr("课题问答进行中"))
@@ -42,8 +42,10 @@ class Application:
                 raise Busy(tr("笔记分析进行中"))
             if active[0]["topic"] != topic_id:
                 raise Busy(tr("另一个课题正在运行，请稍后重试"))
-            return active[0]["id"]
-        model = Model.from_env()
+            if mode != "retry" and active[0]["mode"] == mode and active[0]["revision"] == revision:
+                return active[0]["id"]
+            raise Busy(tr("已有调查进行中，请等待完成或停止后再试"))
+        model = Model.from_store(self.store)
         run = new_id()
         self.store.execute(
             "INSERT INTO runs(id,topic,revision,mode,status,started) VALUES(?,?,?,?,?,?)",
@@ -67,7 +69,7 @@ class Application:
 
     async def draft(self, intent, budget, background=""):
         from .domain import Topic
-        model = Model.from_env()
+        model = Model.from_store(self.store)
         draft_id = new_id()
         # A draft is its own attributable run (mode='draft'). Status must not be
         # 'running': the runs table holds a unique partial index on status='running'
@@ -84,8 +86,9 @@ class Application:
             "Assign distinct rq_id values such as rq1 and use those IDs in query rq_ids. "
             "Give English search phrases in term_groups (AND between groups, OR within). "
             "Both term_groups and central_terms allow only ASCII letters, digits, spaces and "
-            "hyphens, starting with a letter or digit. Write recall at 10 in those fields "
-            "and preserve Recall@10 in research question text. "
+            "hyphens, starting with a letter or digit. If the user's input mentions a "
+            "metric containing punctuation, preserve it in question text and spell it out "
+            "in search fields. Do not introduce an unrequested metric or research constraint. "
             "Use at most 3 questions and 3 queries. Each query has 1–3 groups, each with "
             "at most 4 phrases. Keep requirements and priority to at most 4 entries per RQ. "
             "Use one RQ for one research goal; split only when the user asks distinct questions. "
@@ -120,6 +123,34 @@ class Application:
 
     async def run(self, run, topic_id, revision, topic, mode, target, model,
                   abstract_only=False, use_fixture=None):
+        # Protect the whole lifecycle, including setup before the main loop's
+        # own cleanup scope. A failed estimate must not occupy the single slot.
+        try:
+            await self._run(run, topic_id, revision, topic, mode, target, model,
+                            abstract_only=abstract_only, use_fixture=use_fixture)
+        except asyncio.CancelledError:
+            self._settle_unexpected_exit(run, "cancelled", "CancelledError")
+        except Exception as exc:
+            self._settle_unexpected_exit(run, "error", type(exc).__name__)
+
+    def _settle_unexpected_exit(self, run, status, reason):
+        self.stops.pop(run, None)
+        rows = self.store.rows("SELECT status,cancel FROM runs WHERE id=?", (run,))
+        if not rows or rows[0]["status"] != "running":
+            return
+        if rows[0]["cancel"]:
+            status = "cancelled"
+        self.store.defer_active(run)
+        self.store.backlog_release(run)
+        self.store.release_tasks(run)
+        if status == "error":
+            self.store.event(run, "run_error", reason=reason)
+        self.store.event(run, "run_terminated", reason=status, detail=reason)
+        self.store.execute("UPDATE runs SET status=?,ended=? WHERE id=? AND status='running'",
+                           (status, now_iso(), run))
+
+    async def _run(self, run, topic_id, revision, topic, mode, target, model,
+                   abstract_only=False, use_fixture=None):
         store = self.store
         gateway = Gateway(store, run, topic, model)
         gateway.use_fixture = ((mode == "fixture") if use_fixture is None
@@ -161,6 +192,14 @@ class Application:
                 task_id = task_read.get(paper.version)
                 if task_id:
                     store.update_task(task_id, state="done")
+            elif mode == "retry":
+                # A successful manual retry resolves the matching waiting entry.
+                # Do not overwrite a newer version, an active claim or exclusion.
+                store.execute("UPDATE backlog SET state='done', reason='verified by retry', "
+                              "next_attempt=NULL, claimed=NULL, last_touched=? "
+                              "WHERE topic=? AND question_key=? AND version=? "
+                              "AND state IN ('new','queued','aged')",
+                              (now_iso(), topic_id, survey_key, paper.version))
 
         def queue_retry(paper, reason, error=False):
             if mode == "live":
@@ -497,7 +536,7 @@ class Application:
                     admitted_rows = store.backlog_admit(
                         topic_id, survey_key, topic.max_candidates, now=now_iso(),
                         run=run, expanded_slots=expanded_budget,
-                        preferred=task_read)
+                        preferred=task_read, carry_before=start.isoformat())
                     order = []
                     for row in admitted_rows:
                         paper = (papers_by_version.get(row["version"])
@@ -785,8 +824,15 @@ class Application:
                     store.finish_tasks(run)
                 except Exception as exc:
                     gateway.event("tasks_dropped", reason=type(exc).__name__)
+            incomplete_discovery = (any(checkpoint[3] for checkpoint in checkpoints)
+                or any(json.loads(event["data"]).get("coverage") == "partial"
+                       for event in store.rows("SELECT data FROM events WHERE run=? AND stage='discovery'",
+                                               (run,))))
+            pending_tasks = bool(mode == "live" and store.rows(
+                "SELECT 1 FROM tasks WHERE topic=? AND question_key=? "
+                "AND state IN ('pending','active') LIMIT 1", (topic_id, survey_key)))
             if (any(state != "verified" for state in version_results.values())
-                    or any(checkpoint[3] for checkpoint in checkpoints)):
+                    or incomplete_discovery or pending_tasks):
                 status = "partial"
             if mode == "live":
                 counts = store.backlog_counts(topic_id, survey_key)
@@ -803,6 +849,12 @@ class Application:
                 eligible = counts.get("new", 0) + counts.get("queued", 0)
                 if flags["limited"]:
                     terminate("budget", detail=flags["limited"])
+                elif incomplete_discovery:
+                    # An empty queue says nothing about the unobserved source window.
+                    # Keep the cycle open so a later attempt shares its budget.
+                    terminate("discovery_incomplete")
+                elif pending_tasks and eligible == 0:
+                    terminate("tasks_pending")
                 elif eligible == 0 and final_stop == "gap_resolved":
                     terminate("gap_resolved")
                 elif eligible == 0:
@@ -1653,6 +1705,8 @@ def brief(store, run):
         lines.append("")
 
     termination_label = {"drained": tr("队列排空"), "gap_resolved": tr("缺口已解"),
+                         "discovery_incomplete": tr("来源检索未完成"),
+                         "tasks_pending": tr("仍有研究任务待处理"),
                          "coverage_sufficient": tr("覆盖充分"), "budget": tr("预算/额度"),
                          "capacity": tr("单轮容量"), "low_yield": tr("边际收益低"),
                          "completed": tr("完成"), "cancelled": tr("已停止"), "error": tr("错误")}

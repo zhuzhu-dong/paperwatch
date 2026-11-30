@@ -48,7 +48,6 @@ export function updateStage(stages:string[],status:string){
 }
 export function mountProgress(){
  createApp(defineComponent({setup:()=>()=>progress.status?h('div',{class:'run-progress'},[
-   h('progress',{value:progress.step,max:5,'aria-label':uiText("本轮阶段进度"),'aria-valuetext':milestones[progress.step]}),
    h('p',{'aria-live':'polite'},[statusLabel(progress.status),progress.phase||milestones[progress.step],
      ...progress.counts.map(c=>statusLabel(c.status)+' '+c.count)].filter(Boolean).join(' · '))
  ]):null})).mount('#runProgress')

@@ -248,6 +248,10 @@ def test_library_collapses_versions_to_deepest(tmp_path):
         assert len(items) == 1
         assert items[0]["paper"]["version"] == "2401.15064v1"
         assert items[0]["reading"]["level"] == "fulltext"
+        exact = client.get(f"/api/topics/{record['topic_id']}/library",
+                           params={"version_id": "2401.15064v2"}).json()["items"]
+        assert len(exact) == 1
+        assert exact[0]["paper"]["version"] == "2401.15064v2"
 
 
 def test_memory_audit_flags_resolution_without_evidence(tmp_path):

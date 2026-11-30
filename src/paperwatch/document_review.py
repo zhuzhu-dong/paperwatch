@@ -33,19 +33,24 @@ async def verify(gateway, summary, questions):
 
 def evidence(store, topic_id, topic, cutoff=None):
     current = current_questions(topic)
-    rows = store.rows("""SELECT d.id,d.filename,s.kind,s.arxiv,a.result FROM documents d
+    rows = store.rows("""SELECT d.id,d.filename,s.kind,s.arxiv,a.result,
+        r.id AS analysis_run,r.ended AS analyzed_at FROM documents d
         JOIN document_analyses a ON a.document=d.id JOIN runs r ON r.id=a.run
         LEFT JOIN document_sources s ON s.document=d.id
         WHERE d.topic=? AND r.ended IS NOT NULL AND (? IS NULL OR r.ended<=?)
-        ORDER BY r.started DESC""", (topic_id, cutoff, cutoff))
+        ORDER BY r.started DESC, r.rowid DESC""", (topic_id, cutoff, cutoff))
     seen = set()
     excluded = store.excluded_papers(topic_id, topic)
     for row in rows:
         if row["id"] in seen or (row["arxiv"] and paper_key(row["arxiv"]) in excluded):
             continue
-        seen.add(row["id"])
         review = (json.loads(row["result"] or "{}").get("review") or {})
-        if review.get("questions") != current or review.get("decision") == "skip":
+        if review.get("questions") != current or review.get("decision") not in {"include", "review", "skip"}:
+            continue
+        # A failed analysis or one for another question must not hide the
+        # latest valid judgment for this question. A valid skip is decisive.
+        seen.add(row["id"])
+        if review["decision"] == "skip":
             continue
         for point in review.get("points", []):
             if not any(unsafe(value) for value in (point["quote"], point["text"], row["filename"])):

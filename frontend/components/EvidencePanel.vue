@@ -15,6 +15,6 @@ defineExpose({show})
   <dialog ref="panel" class="evidence-panel" :aria-label="uiText('原文证据')">
     <header><h2>{{evidence.title}}</h2><button @click="panel?.close()">{{ uiText("关闭") }}</button></header>
     <blockquote>{{evidence.quote}}</blockquote>
-    <a v-if="evidence.url" :href="evidence.url" target="_blank" rel="noopener">{{ uiText("打开来源") }}</a>
+    <a v-if="evidence.url" :href="evidence.url" :target="evidence.url.startsWith('/') ? '_self' : '_blank'" rel="noopener">{{ uiText("打开来源") }}</a>
   </dialog>
 </template>

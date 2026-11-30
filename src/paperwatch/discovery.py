@@ -106,17 +106,28 @@ async def scan(gateway, revision, terms, end, expanded=False, rationale=None):
     rows = gateway.store.rows("SELECT through,pending FROM scans WHERE revision=? AND query=?",
                               (revision, query)) if not expanded else []
     start = default
+    resume = 0
     if rows:
         row = rows[0]
         if row["pending"]:
-            start = stamp(row["pending"])
+            pending = row["pending"]
+            if pending.startswith("{"):
+                progress = json.loads(pending)
+                start = stamp(progress["start"])
+                resume = min(29900, max(0, int(progress.get("offset", 0))))
+            else:
+                start = stamp(pending)
         elif row["through"]:
             start = stamp(row["through"]) - timedelta(hours=48)
     candidates = {}
     previous = None
     complete = False
     reason = "page_limit"
-    for offset in range(0, 50 if expanded else 200, 50):
+    offsets = ([0] if expanded else
+               [0, resume, resume + 50, resume + 100] if resume else
+               [0, 50, 100, 150])
+    last_offset = None
+    for offset in (value for value in offsets if value < 30000):
         if gateway.http_count >= topic.max_http - 1 or gateway.remaining() < 45:
             reason = "reserved_for_investigation"
             break
@@ -139,13 +150,30 @@ async def scan(gateway, revision, terms, end, expanded=False, rationale=None):
                     and (not topic.categories
                          or set(paper.categories).intersection(topic.categories))):
                 candidates[paper.version] = paper
+        last_offset = offset
         if len(papers) < 50 or (times and times[-1] < start):
-            complete, reason = True, "observed_window_complete"
+            # Only a contiguous scan from the head can establish coverage.
+            # Resumed offsets are best effort because the source may change.
+            if not resume or offset == 0:
+                complete, reason = True, "observed_window_complete"
+            else:
+                reason = "rescan_required"
             break
         previous = times[-1]
     # Review and commit the watermark only after the corresponding business run finishes.
+    if complete:
+        pending = None
+    elif reason == "page_limit" and last_offset is not None:
+        # Repeat the last page on the next run; always reread page zero too.
+        next_offset = last_offset if last_offset < 29900 else 0
+        pending = json.dumps({"start": start.isoformat(), "offset": next_offset})
+    elif reason == "rescan_required":
+        pending = json.dumps({"start": start.isoformat(), "offset": 0})
+    else:
+        # On failure or resource exhaustion retry the same segment.
+        pending = json.dumps({"start": start.isoformat(), "offset": resume})
     checkpoint = None if expanded else (revision, query, end.isoformat() if complete else
-                  rows[0]["through"] if rows else None, None if complete else start.isoformat())
+                  rows[0]["through"] if rows else None, pending)
     rq_ids = query_rqs(terms, topic)
     gateway.event("discovery", origin="expanded" if expanded else "base", query=query,
                   rq_ids=rq_ids,

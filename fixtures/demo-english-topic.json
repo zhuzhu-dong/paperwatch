@@ -1,0 +1,24 @@
+{
+  "name": "Efficient reward-model selection",
+  "intent": "Find recent research on efficiently choosing the best of multiple language model responses using reward models.",
+  "mode": "exploratory",
+  "questions": [
+    {
+      "rq_id": "rq1",
+      "text": "How can reward models select among multiple language model responses while reducing inference cost?",
+      "relevance_criteria": "Research that uses reward models to rank or select multiple language model responses, especially methods that reduce selection cost",
+      "requirements": [],
+      "priority": ["Explain the selection method and reported compute trade-offs"]
+    }
+  ],
+  "queries": [{"rq_ids": ["rq1"], "term_groups": [["best of n", "best-of-n"], ["reward model"]]}],
+  "categories": ["cs.AI", "cs.CL", "cs.LG"],
+  "lookback_days": 30,
+  "max_cost": "0.08",
+  "max_requests": 24,
+  "max_seconds": 150,
+  "max_http": 18,
+  "max_candidates": 3,
+  "max_deep": 1,
+  "expansion": true
+}

@@ -197,6 +197,88 @@ def test_partial_scan_keeps_original_window(tmp_path, monkeypatch):
     asyncio.run(run())
 
 
+def test_startup_failure_releases_running_slot(tmp_path, monkeypatch):
+    from decimal import Decimal
+    from paperwatch.tools import Model
+
+    async def run():
+        store = Store(tmp_path / "state.sqlite")
+        ids = store.save_topic(topic())
+        app = Application(store)
+        model = Model("https://example.org", "test", "k", Decimal(0), Decimal(0))
+        monkeypatch.setattr(Model, "from_store", classmethod(lambda cls, store: model))
+
+        def failed_estimate(*_args):
+            raise RuntimeError("estimate failed")
+
+        monkeypatch.setattr("paperwatch.application.estimate", failed_estimate)
+        run_id = app.start(ids["topic_id"], "live")
+        await app.tasks[run_id]
+        row = store.rows("SELECT status,ended FROM runs WHERE id=?", (run_id,))[0]
+        assert row["status"] == "error" and row["ended"]
+        event = store.rows("SELECT data FROM events WHERE run=? AND stage='run_error'", (run_id,))
+        assert event and json.loads(event[0]["data"])["reason"] == "RuntimeError"
+        assert not store.rows("SELECT id FROM runs WHERE status='running'")
+    asyncio.run(run())
+
+
+def test_crowded_scan_reaches_older_pages_without_claiming_complete(tmp_path, monkeypatch):
+    async def run():
+        end = datetime(2026, 11, 30, tzinfo=UTC)
+        gateway = Gateway(Store(tmp_path / "state.sqlite"), "run", topic())
+        offsets = []
+
+        async def crowded(_gateway, **params):
+            offset = params["start"]
+            offsets.append(offset)
+            count = max(0, min(50, 320 - offset))
+            return [paper().model_copy(update={"version": f"2611.{i:05d}v1",
+                                               "updated": "2026-11-29T00:00:00Z"})
+                    for i in range(offset, offset + count)]
+
+        monkeypatch.setattr("paperwatch.discovery.page", crowded)
+        first, checkpoint = await scan(gateway, "revision", ["feedback"], end)
+        assert len(first) == 200 and checkpoint[3]
+        gateway.store.execute("INSERT INTO scans VALUES (?,?,?,?)", checkpoint)
+        offsets.clear()
+        second, checkpoint = await scan(gateway, "revision", ["feedback"], end)
+        assert offsets == [0, 150, 200, 250]
+        assert "2611.00299v1" in second
+        assert checkpoint[3]  # earlier pages may have shifted between requests
+        gateway.store.execute("INSERT OR REPLACE INTO scans VALUES (?,?,?,?)", checkpoint)
+        offsets.clear()
+        third, checkpoint = await scan(gateway, "revision", ["feedback"], end)
+        assert offsets[:2] == [0, 250]
+        assert "2611.00319v1" in third
+        assert checkpoint[3]  # reaching the end across runs is not a full snapshot
+        event = json.loads(gateway.store.rows("SELECT data FROM events WHERE stage='discovery' ORDER BY id DESC LIMIT 1")[0]["data"])
+        assert event["coverage"] == "partial"
+    asyncio.run(run())
+
+
+def test_resumed_scan_preserves_progress_after_source_failure(tmp_path, monkeypatch):
+    async def run():
+        end = datetime(2026, 11, 30, tzinfo=UTC)
+        gateway = Gateway(Store(tmp_path / "state.sqlite"), "run", topic())
+        rendered = query_text(["feedback"], gateway.topic.categories)
+        pending = json.dumps({"start": "2026-11-01T00:00:00+00:00", "offset": 150})
+        gateway.store.execute("INSERT INTO scans VALUES (?,?,?,?)", ("revision", rendered, None, pending))
+
+        async def fail_on_resume(_gateway, **params):
+            if params["start"]:
+                raise ToolError("source unavailable")
+            return [paper().model_copy(update={"version": f"2611.{i:05d}v1",
+                                               "updated": "2026-11-29T00:00:00Z"})
+                    for i in range(50)]
+
+        monkeypatch.setattr("paperwatch.discovery.page", fail_on_resume)
+        _, checkpoint = await scan(gateway, "revision", ["feedback"], end)
+        assert json.loads(checkpoint[3]) == json.loads(pending)
+        event = json.loads(gateway.store.rows("SELECT data FROM events WHERE stage='discovery'")[0]["data"])
+        assert event["coverage"] == "partial" and event["reason"] == "source_unavailable"
+    asyncio.run(run())
+
+
 def test_rq_query_and_expansion_provenance(tmp_path, monkeypatch):
     async def run():
         config = topic().model_dump(mode="json")
@@ -293,12 +375,15 @@ def test_expanded_candidate_gets_screening_slot(tmp_path, monkeypatch, backlog):
         monkeypatch.setattr("paperwatch.application.triage", triage)
         model = Model("https://example.org/chat", "test", "key", Decimal(0), Decimal(0))
         await application.run("run", topic_id, revision, config, "live", None, model)
-        assert screened == [extra.version, second.version, newer.version]
-        assert during[0][extra.version] == "active"
+        expected = ([overflow.version, extra.version, second.version] if backlog else
+                    [extra.version, second.version, newer.version])
+        assert screened == expected
+        assert during[0][expected[0]] == "active"
         results = {row["version"]: row for row in store.results("run")}
         assert results[extra.version]["result"]["discovery_sources"] == [source]
         assert results[base.version]["status"] == "deferred"
-        assert results[overflow.version]["status"] == "deferred"
+        if not backlog:
+            assert results[overflow.version]["status"] == "deferred"
 
     asyncio.run(run())
 
@@ -613,6 +698,39 @@ def test_two_repair_retrievals_are_allowed(tmp_path, monkeypatch):
         assert stages.count("search_fulltext") == 3
         assert len(gateway.store.rows("SELECT data FROM events WHERE stage='repair' "
                                       "AND json_extract(data,'$.round')=2")) == 1
+
+    asyncio.run(run())
+
+
+def test_wrong_question_id_is_reverified(tmp_path, monkeypatch):
+    async def run():
+        async def fetch(gateway, candidate):
+            return ["We select the next action using the process score."]
+
+        monkeypatch.setattr("paperwatch.research.fetch_pages", fetch)
+        gateway = Gateway(Store(tmp_path / "state.sqlite"), "run", topic())
+        first = Triage(signal="likely_match", depth_needed=True, high_priority=True,
+                       proposal=Proposal(claims=[], gap="Does score control actions?",
+                                         gap_rq_ids=["rq1"], search="process score"))
+        calls = 0
+
+        async def ask(stage, instruction, data, schema, **kwargs):
+            nonlocal calls
+            if stage == "analyze":
+                evidence = next(e for e in data["evidence"] if e["field"] == "pdf")
+                return Proposal.model_validate({"claims": [{"statement": "Scores select actions.",
+                    "evidence_ids": [evidence["id"]]}], "gap": None, "search": None})
+            calls += 1
+            return Verification(claims=["supported"], repair_search=None,
+                rules=[RuleMatch(id="R1.1", verdict="satisfied", claim_indices=[0])],
+                relevance=[Relevance(id="evidence-id" if calls == 1 else "rq1",
+                    verdict="supported", claim_indices=[0], high_priority=True)])
+
+        gateway.ask = ask
+        result, _ = await investigate(gateway, paper(), first, True)
+        assert calls == 2
+        assert result["decision"] == "include"
+        assert gateway.store.rows("SELECT 1 FROM events WHERE stage='verification_retry'")
 
     asyncio.run(run())
 
@@ -1082,11 +1200,90 @@ def test_library_filters_and_review_exclusion(tmp_path):
         assert client.get(root).json()["total"] == 0
         shown = client.get(root + "?include_excluded=true").json()
         assert shown["total"] == 1
-        assert shown["items"][0]["review_status"] == "note"
+        assert shown["items"][0]["excluded"] is True
+        assert shown["items"][0]["review_status"] == "exclude"
+        assert shown["items"][0]["review_note"] == "check later"
         assert client.post(f"/api/topics/{record['topic_id']}/reviews", json={
             "revision_id": record["revision_id"], "version_id": "2401.15064v1",
             "action": "restore"}).status_code == 201
         assert client.get(root).json()["total"] == 1
+        item = client.get(root).json()["items"][0]
+        assert item["review_status"] == "restore"
+        assert item["excluded"] is False
+        assert item["review_note"] == "check later"
+
+
+def test_run_status_exposes_unfinished_papers(tmp_path):
+    with TestClient(workspace_app(tmp_path / "state.sqlite")) as client:
+        record = client.post("/api/topics", json=topic().model_dump(mode="json")).json()
+        store = client.app.state.service.store
+        store.execute("INSERT INTO runs(id,topic,revision,mode,status) VALUES(?,?,?,?,?)",
+                      ("run", record["topic_id"], record["revision_id"], "fixture", "partial"))
+        store.execute("INSERT INTO items VALUES(?,?,?,?)", ("run", "2510.24803v1", "error",
+                      dump({"paper": {"title": "Example"}, "reason": "verification failed"})))
+        result = client.get("/api/runs/run").json()
+        assert result["unfinished"] == [{"version": "2510.24803v1", "status": "error",
+                                          "title": "Example", "reason": "verification failed"}]
+
+
+def test_run_reading_uses_frozen_results_and_excludes_seeds(tmp_path):
+    with TestClient(workspace_app(tmp_path / "state.sqlite")) as client:
+        config = topic()
+        record = client.post("/api/topics", json=config.model_dump(mode="json")).json()
+        store = client.app.state.service.store
+        snapshot = [{"id": "historical", "statement": "Earlier evidence"}]
+        store.execute("INSERT INTO runs(id,topic,revision,mode,status,snapshot) VALUES(?,?,?,?,?,?)",
+                      ("run", record["topic_id"], record["revision_id"], "live", "partial", dump(snapshot)))
+        for version, status, result in [
+            ("2401.1v1", "verified", {"decision": "include", "paper": {"version": "2401.1v1"}}),
+            ("2401.2v1", "verified", {"decision": "include", "origin": "seed"}),
+            ("2401.3v1", "verified", {"decision": "skip"}),
+            ("2401.4v1", "error", {})]:
+            store.execute("INSERT INTO items VALUES(?,?,?,?)", ("run", version, status, dump(result)))
+        store.execute("INSERT INTO reviews VALUES(?,?,?,?,?)",
+                      ("review", record["topic_id"], "2401.1v1", "exclude", "{}"))
+        store.event("run", "discovery", origin="base", query="test query",
+                    coverage="partial", start="2026-11-01", end="2026-11-30",
+                    reason="source_unavailable", versions=[])
+        changed = config.model_copy(update={"questions": [
+            q.model_copy(update={"text": "A different question"}) for q in config.questions]})
+        latest = store.save_topic(changed, record["topic_id"], record["revision_id"])
+        for index in range(51):
+            store.execute("INSERT INTO runs(id,topic,revision,mode,status) VALUES(?,?,?,?,?)",
+                          (f"new-{index}", record["topic_id"], latest["revision_id"], "live", "completed"))
+        data = client.get("/api/runs/run/reading").json()
+        assert data["questions"][0]["text"] == config.questions[0].text
+        assert [item["paper"]["version"] for item in data["items"]] == ["2401.1v1"]
+        assert data["items"][0]["currently_excluded"] is True
+        assert data["history"] == snapshot
+        assert data["coverage"][0]["coverage"] == "partial"
+        assert data["coverage"][0]["reason"] == "source_unavailable"
+        assert data["counts"] == {"verified": 2, "unrecommended": 1, "unfinished": 1}
+        history = client.get(f"/api/topics/{record['topic_id']}/history?limit=1").json()
+        old = next(group for group in history["question_groups"] if not group["current"])
+        assert old["latest_run"] == "run"
+        assert old["questions"] == [config.questions[0].text]
+        assert history["items"][0]["current_questions"] is True
+
+
+def test_retry_respects_revision_and_does_not_attach_to_another_run(tmp_path):
+    with TestClient(workspace_app(tmp_path / "state.sqlite")) as client:
+        config = topic()
+        record = client.post("/api/topics", json=config.model_dump(mode="json")).json()
+        store = client.app.state.service.store
+        store.execute("INSERT INTO runs(id,topic,revision,mode,status) VALUES(?,?,?,?,?)",
+                      ("previous", record["topic_id"], record["revision_id"], "live", "completed"))
+        store.execute("INSERT INTO items VALUES(?,?,?,?)", ("previous", "2401.15064v1", "verified", "{}"))
+        root = f"/api/topics/{record['topic_id']}/retry"
+        assert client.post(root, json={"version_id": "2401.15064v1",
+                                      "expected_revision": "old"}).status_code == 409
+        store.execute("INSERT INTO runs(id,topic,revision,mode,status) VALUES(?,?,?,?,?)",
+                      ("active", record["topic_id"], record["revision_id"], "live", "running"))
+        result = client.post(root, json={"version_id": "2401.15064v1",
+                                         "expected_revision": record["revision_id"]})
+        assert result.status_code == 409
+        assert "进行中" in result.json()["detail"]
+        assert len(store.rows("SELECT id FROM runs WHERE topic=?", (record["topic_id"],))) == 2
 
 
 def test_brief_groups_by_rq_and_reports_counts(tmp_path):
@@ -1649,6 +1846,28 @@ def test_library_survives_scope_change(tmp_path):
         assert client.get(root).json()["total"] == 0
 
 
+def test_revising_intent_and_question_warns_about_retained_rules(tmp_path):
+    with TestClient(workspace_app(tmp_path / "state.sqlite")) as client:
+        payload = topic().model_dump(mode="json")
+        payload["scope_contracts"] = [{"rq_id": payload["questions"][0]["rq_id"],
+                                       "central_concept": "process reward"}]
+        config = Topic.model_validate(payload)
+        record = client.post("/api/topics", json=config.model_dump(mode="json")).json()
+        changed = config.model_copy(update={"intent": "A new research direction"})
+        url = f"/api/topics/{record['topic_id']}"
+        result = client.put(url, json={"expected_revision": record["revision_id"],
+                                       "patch": changed.model_dump(mode="json")}).json()
+        assert {w["code"] for w in result["contract_warnings"]} >= {
+            "intent_changed_questions_unchanged", "questions_changed_queries_unchanged"}
+        next_config = changed.model_copy(update={"questions": [
+            q.model_copy(update={"text": "A different question"}) for q in changed.questions]})
+        result = client.put(url, json={"expected_revision": result["revision_id"],
+                                       "patch": next_config.model_dump(mode="json")}).json()
+        assert {w["code"] for w in result["contract_warnings"]} >= {
+            "question_changed_criteria_retained", "questions_changed_queries_unchanged",
+            "question_changed_scope_retained"}
+
+
 def test_reuse_across_revisions(tmp_path, monkeypatch):
     from decimal import Decimal
 
@@ -2061,6 +2280,12 @@ def test_deferred_queue_lists_items(tmp_path):
         assert data["items"][0]["version"] == "2401.33333v1"
         assert data["items"][0]["title"] == "Deferred paper"
         assert "capacity" in data["items"][0]["reason"]
+        survey = question_key({"rq1": question})
+        candidate = paper().model_copy(update={"version": "2401.33333v1", "title": "Deferred paper"})
+        store.backlog_ingest(record["topic_id"], survey,
+                             {candidate.version: {"paper": candidate, "origin": "base"}})
+        store.backlog_settle(record["topic_id"], survey, candidate.version, "done", "verified")
+        assert client.get(f"/api/topics/{record['topic_id']}/deferred").json()["total"] == 0
 
 
 def test_estimate_uses_recent_runs(tmp_path):
@@ -2692,6 +2917,8 @@ def test_history_endpoint_lists_runs(tmp_path):
         assert entry["id"] == "run" and entry["cost"] == "0.10" and entry["requests"] == 1
         assert entry["counts"]["verified"] == 1
         assert entry["revision_name"] == config["name"]
+        assert entry["max_cost"] == str(config["max_cost"])
+        assert entry["categories"] == config["categories"]
 
 
 def test_continue_pins_historical_revision(tmp_path, monkeypatch):
@@ -2802,14 +3029,33 @@ def test_backlog_state_machine_and_attempts(tmp_path):
     row, = store.backlog_rows(ids["topic_id"], survey)
     assert row["state"] == "aged" and row["attempts"] == 3
 
-    # Stale rows age out without ever being admitted.
+    # Waiting is not a research decision; old work remains eligible.
     stale = paper().model_copy(update={"version": "2401.15065v1"})
     store.backlog_ingest(ids["topic_id"], survey,
                          {stale.version: {"paper": stale, "sources": [], "origin": "base"}},
                          now=(now - timedelta(days=15)).isoformat())
     store.backlog_admit(ids["topic_id"], survey, 5, now=now.isoformat(), run="run")
     states = {row["version"]: row["state"] for row in store.backlog_rows(ids["topic_id"], survey)}
-    assert states[stale.version] == "aged"
+    assert states[stale.version] == "active"
+
+
+def test_backlog_restores_old_stale_entries_and_prevents_starvation(tmp_path):
+    from datetime import UTC, datetime, timedelta
+    store = Store(tmp_path / "state.sqlite")
+    config = topic()
+    ids = store.save_topic(config)
+    survey = question_key({q.rq_id: q.model_dump() for q in config.questions})
+    now = datetime(2026, 11, 30, tzinfo=UTC)
+    old = paper().model_copy(update={"version": "2401.15065v1"})
+    fresh = paper().model_copy(update={"version": "2401.15066v1"})
+    store.backlog_ingest(ids["topic_id"], survey, {old.version: {"paper": old, "origin": "expanded"}},
+                         now=(now - timedelta(days=30)).isoformat())
+    store.execute("UPDATE backlog SET state='aged', reason='stale' WHERE version=?", (old.version,))
+    store.backlog_ingest(ids["topic_id"], survey, {fresh.version: {"paper": fresh, "origin": "expanded"}},
+                         now=now.isoformat())
+    assert store.backlog_admit(ids["topic_id"], survey, 0, now=now.isoformat()) == []
+    chosen = store.backlog_admit(ids["topic_id"], survey, 1, now=now.isoformat(), run="run")
+    assert [row["version"] for row in chosen] == [old.version]
 
 
 def test_backlog_ingest_dedupes_versions_by_paper_key(tmp_path):
@@ -3046,6 +3292,92 @@ def test_run_drains_backlog_across_rounds(tmp_path, monkeypatch):
     assert cycle["status"] == "closed"
 
 
+def test_incomplete_discovery_does_not_close_cycle(tmp_path, monkeypatch):
+    from decimal import Decimal
+    from paperwatch.tools import Model
+
+    store = Store(tmp_path / "state.sqlite")
+    config = topic().model_copy(update={"seeds": [], "cycle_cost": Decimal("0.05")})
+    ids = store.save_topic(config)
+    application = Application(store)
+
+    async def discover(*_args, **_kwargs):
+        return {}, {}, [(ids["revision_id"], "query", None, "2026-11-01T00:00:00+00:00")], {}
+
+    monkeypatch.setattr("paperwatch.application.discover", discover)
+    model = Model("https://example.org", "test", "k", Decimal(0), Decimal(0))
+    store.execute("INSERT INTO runs(id,topic,revision,mode,status) VALUES(?,?,?,?,?)",
+                  ("run", ids["topic_id"], ids["revision_id"], "live", "running"))
+    asyncio.run(application.run("run", ids["topic_id"], ids["revision_id"], config,
+                                "live", None, model))
+    reason = json.loads(store.rows("SELECT data FROM events WHERE run='run' "
+                                   "AND stage='run_terminated'")[0]["data"])["reason"]
+    assert reason == "discovery_incomplete"
+    assert store.rows("SELECT status FROM cycles")[0]["status"] == "open"
+    assert store.rows("SELECT status FROM runs WHERE id='run'")[0]["status"] == "partial"
+
+    async def complete(*_args, **_kwargs):
+        return {}, {}, [(ids["revision_id"], "query", "2026-11-30T00:00:00+00:00", None)], {}
+
+    monkeypatch.setattr("paperwatch.application.discover", complete)
+    store.execute("INSERT INTO runs(id,topic,revision,mode,status) VALUES(?,?,?,?,?)",
+                  ("run2", ids["topic_id"], ids["revision_id"], "live", "running"))
+    asyncio.run(application.run("run2", ids["topic_id"], ids["revision_id"], config,
+                                "live", None, model))
+    cycles = store.rows("SELECT id,status FROM cycles")
+    assert len(cycles) == 1 and cycles[0]["status"] == "closed"
+    assert {row["cycle"] for row in store.rows("SELECT cycle FROM runs")} == {cycles[0]["id"]}
+
+
+def test_failed_expanded_discovery_cannot_report_completed(tmp_path, monkeypatch):
+    from decimal import Decimal
+    from paperwatch.tools import Model
+
+    store = Store(tmp_path / "state.sqlite")
+    config = topic().model_copy(update={"seeds": [], "cycle_cost": Decimal("0.05")})
+    ids = store.save_topic(config)
+    app = Application(store)
+
+    async def discover(gateway, *_args, **_kwargs):
+        gateway.event("discovery", origin="expanded", coverage="partial", reason="source_unavailable")
+        return {}, {}, [(ids["revision_id"], "base", "2026-11-30T00:00:00+00:00", None)], {}
+
+    monkeypatch.setattr("paperwatch.application.discover", discover)
+    model = Model("https://example.org", "test", "k", Decimal(0), Decimal(0))
+    store.execute("INSERT INTO runs(id,topic,revision,mode,status) VALUES(?,?,?,?,?)",
+                  ("run", ids["topic_id"], ids["revision_id"], "live", "running"))
+    asyncio.run(app.run("run", ids["topic_id"], ids["revision_id"], config, "live", None, model))
+    assert store.rows("SELECT status FROM runs WHERE id='run'")[0]["status"] == "partial"
+    assert store.rows("SELECT status FROM cycles")[0]["status"] == "open"
+    termination = store.rows("SELECT data FROM events WHERE run='run' AND stage='run_terminated'")
+    assert json.loads(termination[-1]["data"])["reason"] == "discovery_incomplete"
+
+
+def test_pending_research_tasks_do_not_close_cycle(tmp_path, monkeypatch):
+    from decimal import Decimal
+    from paperwatch.tools import Model
+
+    store = Store(tmp_path / "state.sqlite")
+    config = topic().model_copy(update={"seeds": [], "cycle_cost": Decimal("0.05")})
+    ids = store.save_topic(config)
+    survey = question_key({q.rq_id: q.model_dump() for q in config.questions})
+    app = Application(store)
+
+    async def discover(*_args, **_kwargs):
+        store.add_task(ids["topic_id"], survey, "expand", "additional query")
+        return {}, {}, [(ids["revision_id"], "base", "2026-11-30T00:00:00+00:00", None)], {}
+
+    monkeypatch.setattr("paperwatch.application.discover", discover)
+    model = Model("https://example.org", "test", "k", Decimal(0), Decimal(0))
+    store.execute("INSERT INTO runs(id,topic,revision,mode,status) VALUES(?,?,?,?,?)",
+                  ("run", ids["topic_id"], ids["revision_id"], "live", "running"))
+    asyncio.run(app.run("run", ids["topic_id"], ids["revision_id"], config, "live", None, model))
+    assert store.rows("SELECT status FROM runs WHERE id='run'")[0]["status"] == "partial"
+    assert store.rows("SELECT status FROM cycles")[0]["status"] == "open"
+    termination = store.rows("SELECT data FROM events WHERE run='run' AND stage='run_terminated'")
+    assert json.loads(termination[-1]["data"])["reason"] == "tasks_pending"
+
+
 def test_run_terminated_budget_and_low_yield(tmp_path, monkeypatch):
     from decimal import Decimal
 
@@ -3144,6 +3476,11 @@ def test_fixture_and_retry_do_not_touch_backlog(tmp_path, monkeypatch):
     asyncio.run(run("retry-run", "retry", candidate.version))
     assert store.rows("SELECT COUNT(*) AS n FROM backlog")[0]["n"] == 0
     assert store.rows("SELECT COUNT(*) AS n FROM cycles")[0]["n"] == 0
+    survey = question_key(questions)
+    store.backlog_ingest(ids["topic_id"], survey,
+                         {candidate.version: {"paper": candidate, "origin": "base"}})
+    asyncio.run(run("retry-again", "retry", candidate.version))
+    assert store.backlog_rows(ids["topic_id"], survey)[0]["state"] == "done"
 
 
 def test_estimate_reports_backlog_and_rounds(tmp_path):

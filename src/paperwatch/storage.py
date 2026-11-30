@@ -131,6 +131,7 @@ class Store:
         with self.transaction() as db:
             db.execute("PRAGMA journal_mode=WAL")
             db.executescript("""
+                CREATE TABLE IF NOT EXISTS model_settings(id INTEGER PRIMARY KEY CHECK(id=1), url TEXT, name TEXT, api_key TEXT, input_rate TEXT, output_rate TEXT);
                 CREATE TABLE IF NOT EXISTS workspace_language(id INTEGER PRIMARY KEY CHECK(id=1), language TEXT NOT NULL CHECK(language IN ('zh-CN', 'en')));
                 CREATE TABLE IF NOT EXISTS document_queue(document TEXT PRIMARY KEY REFERENCES documents(id) ON DELETE CASCADE,topic TEXT,revision TEXT,budget TEXT);
                 CREATE TABLE IF NOT EXISTS revisions(
@@ -609,21 +610,19 @@ class Store:
         return added
 
     def backlog_admit(self, topic, survey_key, limit, now=None, run=None,
-                      expanded_slots=2, aged_days=14, preferred=()):
-        """Age stale rows, then claim candidates in the historical screening order.
-
-        Order mirrors the pre-queue pipeline: explicit task targets first, then
-        carry-over pending slots (bounded by remaining capacity), then fresh
-        expanded slots (at most two), then everything else by updated desc.
-        """
+                      expanded_slots=2, aged_days=14, preferred=(), carry_before=None):
+        """Claim candidates while reserving capacity for older waiting work."""
+        if limit <= 0:
+            return []
         now_dt = parse_time(now) or datetime.now(UTC)
-        cutoff = (now_dt - timedelta(days=aged_days)).isoformat()
         preferred = set(preferred or ())
         with self.transaction() as db:
             db.execute("BEGIN IMMEDIATE")
-            db.execute("UPDATE backlog SET state='aged', reason='stale', last_touched=? "
-                       "WHERE topic=? AND question_key=? AND state IN ('new','queued') "
-                       "AND first_seen < ?", (now_dt.isoformat(), topic, survey_key, cutoff))
+            # Older versions aged out untouched work after 14 days. Restore only
+            # those entries, not papers stopped after repeated failures or review.
+            db.execute("UPDATE backlog SET state='queued', reason='restored from stale' "
+                       "WHERE topic=? AND question_key=? AND state='aged' AND reason='stale'",
+                       (topic, survey_key))
             rows = [dict(row) for row in db.execute(
                 "SELECT * FROM backlog WHERE topic=? AND question_key=? "
                 "AND state IN ('new','queued') "
@@ -654,8 +653,9 @@ class Store:
             expanded = [row for row in enriched if row["origin"] == "expanded"]
             expanded.sort(key=lambda row: (rank(row), row["updated"], row["version"]))
             carried = [row for row in enriched
-                       if row["origin"] == "pending" and not row["expanded_only"]]
-            carried.sort(key=lambda row: row["version"])
+                       if row["origin"] == "pending" or (row["state"] == "queued" and
+                          (carry_before is None or row["first_seen"] < carry_before))]
+            carried.sort(key=lambda row: (row["first_seen"], row["version"]))
             plain = [row for row in enriched if not row["expanded_only"]]
             expanded_only = [row for row in enriched if row["expanded_only"]]
             plain.sort(key=lambda row: (row["updated"], row["version"]), reverse=True)
@@ -664,8 +664,8 @@ class Store:
 
             preferred_rows = [row for row in enriched if row["version"] in preferred]
             preferred_rows.sort(key=lambda row: row["version"])
-            expanded = expanded[:min(expanded_slots, limit)]
-            carried = carried[:max(0, limit - len(expanded))]
+            carried = carried[:max(1, limit // 2)]
+            expanded = expanded[:min(expanded_slots, max(0, limit - len(carried)))]
             chosen, seen = [], set()
             for row in preferred_rows + carried + expanded + others:
                 if row["paper_key"] in seen:

@@ -4,18 +4,26 @@ import re
 from decimal import Decimal
 from typing import Literal
 
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 
 from .i18n import tr
 from .application import Busy
-from .domain import Schema, Short
-from .storage import dump, new_id, now_iso, paper_key
+from .domain import Schema, Short, Topic, Version
+from .storage import current_questions, dump, new_id, now_iso, paper_key
 from .tools import Gateway, ToolError
 
 
 class QuestionInput(Schema):
     question: Short
     budget: Decimal = Field(default=Decimal("0.03"), strict=False, gt=0, le=2, allow_inf_nan=False)
+    version_id: Version | None = None
+    document_id: Short | None = None
+
+    @model_validator(mode="after")
+    def one_scope(self):
+        if self.version_id and self.document_id:
+            raise ValueError("Choose a paper or a document, not both")
+        return self
 
     @field_validator("question")
     @classmethod
@@ -47,7 +55,7 @@ def terms(value):
     return result
 
 
-def passages(store, topic_id, topic, question):
+def passages(store, topic_id, topic, question, version_id=None, document_id=None):
     query = terms(question)
     def relevance(statement, title, quote):
         return (3 * len(query & terms(statement)) + 2 * len(query & terms(title))
@@ -55,6 +63,10 @@ def passages(store, topic_id, topic, question):
 
     candidates = {}
     for version, result in store.verified_results(topic_id, topic):
+        if document_id is not None:
+            continue
+        if version_id is not None and version != version_id:
+            continue
         title = result.get("paper", {}).get("title") or version
         for fact in result.get("facts", []):
             statement = fact.get("statement", "")
@@ -77,12 +89,17 @@ def passages(store, topic_id, topic, question):
                     depth=(result.get("reading") or {}).get("level")))
     from .document_review import evidence
     for row, point, decision in evidence(store, topic_id, topic):
+        if document_id is not None and row["id"] != document_id:
+            continue
         version = row["arxiv"] or "doc-" + row["id"]
+        if version_id is not None and version != version_id:
+            continue
         ref = f"{version}-{point['start']}-{point['end']}"
         score = relevance(point["text"], row["filename"], point["quote"])
         candidates[(version, ref, point["text"])] = (score, dict(version=version, title=row["filename"],
             field=row["kind"] or "note", page=point.get("page"), evidence_id=ref, quote=point["quote"][:1000],
             source_url=f"/topics/{topic_id}/library/notes?document={row['id']}&line={point['start']}",
+            analysis_run=row["analysis_run"], analyzed_at=row["analyzed_at"],
             statement=point["text"], decision=decision, priority="normal", relation={}, recommendation={},
             depth="fulltext" if row["kind"]=="pdf" else "document"))
     # Give other papers room in the model context, even for broad reading recommendations.
@@ -143,8 +160,21 @@ async def compose(gateway, question, sources):
 
 
 async def ask(store, topic_id, revision, topic, payload):
+    document = None
+    if payload.document_id:
+        documents = store.rows("SELECT filename FROM documents WHERE topic=? AND id=?",
+                               (topic_id, payload.document_id))
+        if not documents:
+            from fastapi import HTTPException
+            raise HTTPException(404, tr("资料不存在"))
+        document = documents[0]
     run = new_id()
     snapshot = {"question": payload.question}
+    if payload.version_id:
+        snapshot["version_id"] = payload.version_id
+    if payload.document_id:
+        snapshot["document_id"] = payload.document_id
+        snapshot["document_title"] = document["filename"]
     with store.transaction() as db:
         db.execute("BEGIN IMMEDIATE")
         if db.execute("SELECT 1 FROM runs WHERE status='running'").fetchone():
@@ -154,11 +184,18 @@ async def ask(store, topic_id, revision, topic, payload):
                    (run, topic_id, revision, now_iso(), dump(snapshot)))
     limits = topic.model_copy(update={"max_cost": payload.budget, "max_requests": 2,
                                       "max_seconds": 80, "clarifications": []})
-    gateway = Gateway(store, run, limits)
+    gateway = None
     status = "error"
     try:
-        sources = passages(store, topic_id, topic, payload.question)
-        snapshot["answer"] = await compose(gateway, payload.question, sources)
+        gateway = Gateway(store, run, limits)
+        sources = passages(store, topic_id, topic, payload.question, payload.version_id,
+                           payload.document_id)
+        if payload.document_id and not sources:
+            snapshot["answer"] = insufficient(tr("这份资料在当前研究问题下没有可引用的已核查片段。请先分析资料。"))
+        elif payload.version_id and not sources:
+            snapshot["answer"] = insufficient(tr("这篇论文在当前研究问题下没有可引用的已核查片段。请先调查论文，或恢复已排除的论文。"))
+        else:
+            snapshot["answer"] = await compose(gateway, payload.question, sources)
         status = "completed"
     except asyncio.CancelledError:
         status = "cancelled"
@@ -167,13 +204,29 @@ async def ask(store, topic_id, revision, topic, payload):
         snapshot["error"] = str(exc)
         raise
     finally:
-        snapshot.update(cost=str(gateway.cost), requests=gateway.requests)
+        snapshot.update(cost=str(gateway.cost) if gateway else "0",
+                        requests=gateway.requests if gateway else 0)
         store.execute("UPDATE runs SET snapshot=?,status=?,ended=? WHERE id=?",
                       (dump(snapshot), status, now_iso(), run))
     return {"id": run, "status": status, **snapshot}
 
 
 def history(store, topic_id, revision):
-    rows = store.rows("SELECT id,status,snapshot FROM runs WHERE topic=? AND revision=? "
-                      "AND mode='topic_qa' ORDER BY rowid DESC LIMIT 20", (topic_id, revision))
-    return [{**json.loads(row["snapshot"]), "id": row["id"], "status": row["status"]} for row in rows]
+    current = current_questions(store.revision(topic_id, revision))
+    rows = store.rows("SELECT r.id,r.status,r.snapshot,r.revision,v.config FROM runs r "
+                      "JOIN revisions v ON v.id=r.revision AND v.topic=r.topic "
+                      "WHERE r.topic=? AND r.mode='topic_qa' ORDER BY r.rowid DESC", (topic_id,))
+    results = []
+    for row in rows:
+        try:
+            if current_questions(Topic.model_validate_json(row["config"])) != current:
+                continue
+            entry = {**json.loads(row["snapshot"]), "id": row["id"], "status": row["status"]}
+        except (ValueError, TypeError):
+            continue
+        if row["revision"] != revision:
+            entry["prior_settings"] = True
+        results.append(entry)
+        if len(results) == 20:
+            break
+    return results

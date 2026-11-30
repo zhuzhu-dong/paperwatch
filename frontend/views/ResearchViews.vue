@@ -10,7 +10,7 @@ import {uiText} from '../i18n'
 <button id="meetingSave" class="primary">{{ uiText("安排交付") }}</button></form>
 <p id="meetingStatus" role="status"></p><div id="meetingList"></div></section>
 <section id="qaPanel" hidden><h2>{{ uiText("课题问答") }}</h2>
-<form id="qaForm"><label>{{ uiText("向课题中的论文和资料提问") }}<textarea id="qaQuestion" required maxlength="300" :placeholder="uiText('哪些来源最值得先读，依据是什么？')"></textarea></label>
+<form id="qaForm"><div id="qaScope" hidden><span id="qaScopeText"></span> <button id="qaClearScope" type="button">{{ uiText("改为搜索整个课题") }}</button></div><label>{{ uiText("向已核查的论文和资料提问") }}<textarea id="qaQuestion" required maxlength="300" :placeholder="uiText('哪些来源最值得先读，依据是什么？')"></textarea></label>
 <label>{{ uiText("本次问答费用上限（美元）") }}<input id="qaBudget" type="number" step="any" min="0.000001" max="2" value="0.03" required></label>
 <button class="primary" id="qaSubmit">{{ uiText("提问") }}</button></form><p id="qaStatus" role="status"></p>
 <div id="qaAnswers"></div></section>

@@ -286,18 +286,24 @@ def submit(service, topic_id, revision, topic, payload, doc_id=None, *, original
                    (run, topic_id, revision, now_iso()))
         db.execute("INSERT INTO document_analyses(document,run,budget) VALUES(?,?,?)",
                    (doc_id, run, str(payload.budget)))
-    stored_meta = None
-    if row["line_counts"]:
-        stored_meta = {"line_counts": json.loads(row["line_counts"]),
-                       "page_count": len(json.loads(row["line_counts"])),
-                       "failed": json.loads(row["failed"] or "[]"),
-                       "text_capped": bool(row["text_capped"])}
-    lines = row["content"].replace("\r\n", "\n").replace("\r", "\n").split("\n")
-    chunks = len(plan_chunks(lines, row["kind"], stored_meta))
-    limits = topic.model_copy(update={
-        "max_cost": payload.budget,
-        "max_requests": min(max(2, 2 * chunks + 1), topic.max_requests)})
-    task = asyncio.create_task(analyze(store, run, limits, row["content"], row["kind"], stored_meta))
+    try:
+        stored_meta = None
+        if row["line_counts"]:
+            stored_meta = {"line_counts": json.loads(row["line_counts"]),
+                           "page_count": len(json.loads(row["line_counts"])),
+                           "failed": json.loads(row["failed"] or "[]"),
+                           "text_capped": bool(row["text_capped"])}
+        lines = row["content"].replace("\r\n", "\n").replace("\r", "\n").split("\n")
+        chunks = len(plan_chunks(lines, row["kind"], stored_meta))
+        limits = topic.model_copy(update={
+            "max_cost": payload.budget,
+            "max_requests": min(max(2, 2 * chunks + 1), topic.max_requests)})
+        task = asyncio.create_task(analyze(store, run, limits, row["content"], row["kind"], stored_meta))
+    except Exception as exc:
+        with store.transaction() as db:
+            db.execute("UPDATE document_analyses SET error=? WHERE run=?", (type(exc).__name__, run))
+            db.execute("UPDATE runs SET status='error',ended=? WHERE id=?", (now_iso(), run))
+        raise
     service.tasks[run] = task
     task.add_done_callback(lambda _: service.tasks.pop(run, None))
     return {"id": doc_id, "run_id": run}
@@ -325,6 +331,22 @@ def _scope_text(coverage):
 
 
 async def analyze(store, run, topic, content, kind=None, page_meta=None):
+    try:
+        await _analyze(store, run, topic, content, kind, page_meta)
+    except (Exception, asyncio.CancelledError) as exc:
+        status = "cancelled" if isinstance(exc, asyncio.CancelledError) else "error"
+        with store.transaction() as db:
+            row = db.execute("SELECT status,cancel FROM runs WHERE id=?", (run,)).fetchone()
+            if row and row["status"] == "running":
+                if row["cancel"]:
+                    status = "cancelled"
+                db.execute("UPDATE document_analyses SET error=? WHERE run=?",
+                           (type(exc).__name__ if status == "error" else None, run))
+                db.execute("UPDATE runs SET status=?,ended=? WHERE id=?",
+                           (status, now_iso(), run))
+
+
+async def _analyze(store, run, topic, content, kind=None, page_meta=None):
     gateway = Gateway(store, run, topic)
     lines = content.replace("\r\n", "\n").replace("\r", "\n").split("\n")
     questions = {q.rq_id: q.text for q in topic.questions}
